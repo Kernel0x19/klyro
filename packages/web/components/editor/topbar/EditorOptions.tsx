@@ -23,7 +23,6 @@ import Image from 'next/image'
 import { signOut } from '@/lib/supabase/auth'
 import { useBoardStore } from '@/stores/useBoardStore'
 import { useProjectSave } from '@/components/editor/ProjectSync'
-import { toPng } from 'html-to-image'
 import { exportReactFlowToPng } from '@/lib/fsm/fsmExport'
 import type { EditorModule } from '@/lib/editorModules'
 
@@ -96,25 +95,6 @@ export default function EditorActions({
     setExportOpen(false)
     const isDark = document.documentElement.getAttribute('data-theme') !== 'light'
 
-    // K-map export
-    const kmapArea = document.querySelector('#kmap-export-area') as HTMLElement | null
-    if (kmapArea) {
-      const bgColor = isDark ? '#000000' : '#ffffff'
-      try {
-        const dataUrl = await toPng(kmapArea, {
-          backgroundColor: bgColor,
-          pixelRatio: 2,
-        })
-        const a = document.createElement('a')
-        a.href = dataUrl
-        a.download = `klyro-kmap-${projectId || 'export'}.png`
-        a.click()
-      } catch (err) {
-        console.error('KMap PNG export failed:', err)
-      }
-      return
-    }
-
     // Circuit board export
     const boardContainer = (document.querySelector('.canvas-container') ||
       document.querySelector('.react-flow__renderer')) as HTMLElement | null
@@ -161,7 +141,7 @@ export default function EditorActions({
         </button>
       )}
 
-      {activeModule !== 'fsm' && (
+      {isBoard && (
         <div className="relative" onMouseEnter={openDropdown} onMouseLeave={closeDropdown} onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) closeDropdown()
         }}>

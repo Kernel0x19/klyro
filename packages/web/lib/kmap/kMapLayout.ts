@@ -41,12 +41,10 @@ export function getMintermAt(rowIdx: number, colIdx: number, numVars: 2 | 3 | 4)
 
 /**
  * Get the minterm for a 5-var map cell.
- * half=0 → E=0 (minterms 0–15), half=1 → E=1 (minterms 16–31)
+ * The fifth variable is the least significant truth-table bit.
  */
 export function getMintermAt5(rowIdx: number, colIdx: number, half: 0 | 1): number {
-  const rowGray = rowIdx ^ (rowIdx >> 1)
-  const colGray = colIdx ^ (colIdx >> 1)
-  return (half << 4) | (rowGray << 2) | colGray
+  return (getMintermAt(rowIdx, colIdx, 4) << 1) | half
 }
 
 /**
@@ -77,23 +75,7 @@ export function getGridPosition(
  * half=0 → left grid (E=0), half=1 → right grid (E=1)
  */
 export function getGridPosition5(minterm: number): { row: number; col: number; half: 0 | 1 } {
-  const half = (minterm >> 4) as 0 | 1
-  const inner = minterm & 0xf
-  const colBits = 2
-  const numRows = 4
-  const numCols = 4
-  const colMask = (1 << colBits) - 1
-  const rowVal = inner >> colBits
-  const colVal = inner & colMask
-  let row = 0
-  let col = 0
-  for (let ri = 0; ri < numRows; ri++) {
-    if ((ri ^ (ri >> 1)) === rowVal) { row = ri; break }
-  }
-  for (let ci = 0; ci < numCols; ci++) {
-    if ((ci ^ (ci >> 1)) === colVal) { col = ci; break }
-  }
-  return { row, col, half }
+  return { ...getGridPosition(minterm >> 1, 4), half: (minterm & 1) as 0 | 1 }
 }
 
 // ── Group rectangle calculation (2/3/4-var) ───────────────────────────────────
@@ -161,62 +143,11 @@ export function getGroupRects(cells: number[], numVars: 2 | 3 | 4): GroupRect[] 
  * Groups that span both halves produce rects in both.
  */
 export function getGroupRects5(cells: number[]): (GroupRect & { half: 0 | 1 })[] {
-  if (cells.length === 0) return []
-  const numRows = 4
-  const numCols = 4
-
-  // Split cells into the two halves
-  const byHalf: [number[], number[]] = [
-    cells.filter((m) => m < 16),
-    cells.filter((m) => m >= 16),
-  ]
-
-  const result: (GroupRect & { half: 0 | 1 })[] = []
-
-  for (const halfIdx of [0, 1] as const) {
-    const halfCells = byHalf[halfIdx]
-    if (halfCells.length === 0) continue
-
-    const positions = halfCells.map((m) => getGridPosition5(m))
-    const rows = [...new Set(positions.map((p) => p.row))].sort((a, b) => a - b)
-    const cols = [...new Set(positions.map((p) => p.col))].sort((a, b) => a - b)
-
-    const rowsWrap = isWrapping(rows, numRows)
-    const colsWrap = isWrapping(cols, numCols)
-    const rowMin = rows[0] ?? 0
-    const rowMax = rows[rows.length - 1] ?? 0
-    const colMin = cols[0] ?? 0
-    const colMax = cols[cols.length - 1] ?? 0
-
-    const push = (r: GroupRect) => result.push({ ...r, half: halfIdx })
-
-    if (!rowsWrap && !colsWrap) {
-      push({ rowStart: rowMin, rowEnd: rowMax, colStart: colMin, colEnd: colMax })
-    } else if (rowsWrap && !colsWrap) {
-      const [loPart, hiPart] = splitWrapping(rows)
-      push({ rowStart: hiPart[0] ?? 0, rowEnd: hiPart[hiPart.length - 1] ?? 0, colStart: colMin, colEnd: colMax })
-      push({ rowStart: loPart[0] ?? 0, rowEnd: loPart[loPart.length - 1] ?? 0, colStart: colMin, colEnd: colMax })
-    } else if (!rowsWrap && colsWrap) {
-      const [loPart, hiPart] = splitWrapping(cols)
-      push({ rowStart: rowMin, rowEnd: rowMax, colStart: hiPart[0] ?? 0, colEnd: hiPart[hiPart.length - 1] ?? 0 })
-      push({ rowStart: rowMin, rowEnd: rowMax, colStart: loPart[0] ?? 0, colEnd: loPart[loPart.length - 1] ?? 0 })
-    } else {
-      const [loRows, hiRows] = splitWrapping(rows)
-      const [loCols, hiCols] = splitWrapping(cols)
-      for (const rPart of [hiRows, loRows]) {
-        for (const cPart of [hiCols, loCols]) {
-          push({
-            rowStart: rPart[0] ?? 0,
-            rowEnd: rPart[rPart.length - 1] ?? 0,
-            colStart: cPart[0] ?? 0,
-            colEnd: cPart[cPart.length - 1] ?? 0,
-          })
-        }
-      }
-    }
-  }
-
-  return result
+  const halves = [0, 1] as const
+  return halves.flatMap((half) => {
+    const innerCells = cells.filter((minterm) => (minterm & 1) === half).map((minterm) => minterm >> 1)
+    return getGroupRects(innerCells, 4).map((rect) => ({ ...rect, half }))
+  })
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

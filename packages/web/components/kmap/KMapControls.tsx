@@ -1,218 +1,166 @@
 'use client'
-import { useState, useEffect } from 'react'
-import { useParams } from 'next/navigation'
-import { useKMapStore } from '@/stores/useKMapStore'
-import { useToastStore } from '@/stores/useToastStore'
-import { RotateCcw, ArrowDownToLine, Download } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowDownToLine, Download, RotateCcw } from 'lucide-react'
 import { toPng } from 'html-to-image'
-import type { VarCount } from '@/stores/useKMapStore'
+import { useKMapStore, type VarCount } from '@/stores/useKMapStore'
+import { useToastStore } from '@/stores/useToastStore'
 
-// ── Per-input draft state ──────────────────────────────────────────────────────
-// The store snaps empty values back to defaults immediately, so we keep a
-// local draft and only push to the store on blur / Enter.
-interface VarNameInputProps {
-  storeValue: string   // current value in the store
-  index: number
-  onCommit: (index: number, value: string) => string | null
-}
+const variableCounts: VarCount[] = [2, 3, 4, 5]
+const fillActions = [
+  { label: 'All 0', title: 'Set all cells to 0', run: () => useKMapStore.getState().fillAll(0) },
+  { label: 'All 1', title: 'Set all cells to 1', run: () => useKMapStore.getState().fillAll(1) },
+  { label: 'Invert', title: 'Invert 0 and 1 cells', run: () => useKMapStore.getState().invertCells() },
+]
 
-function VarNameInput({ storeValue, index, onCommit }: VarNameInputProps) {
-  const [draft, setDraft] = useState(storeValue)
+function VarNameInput({ value, index }: { value: string; index: number }) {
+  const [draft, setDraft] = useState(value)
+  const cancelled = useRef(false)
 
-  // Sync draft when store value changes from the outside (e.g. reset, variable count change)
-  useEffect(() => {
-    setDraft(storeValue)
-  }, [storeValue])
+  useEffect(() => setDraft(value), [value])
 
   function commit() {
-    const trimmed = draft.trim().slice(0, 2)
-    if (trimmed) {
-      const error = onCommit(index, trimmed)
-      if (error) {
-        setDraft(storeValue)
-        useToastStore.getState().showToast(error)
-      }
-    } else {
-      // If cleared entirely, revert to store value
-      setDraft(storeValue)
+    if (cancelled.current) {
+      cancelled.current = false
+      setDraft(value)
+      return
     }
+    const name = draft.trim()
+    if (name && name !== value) {
+      const error = useKMapStore.getState().setVariableName(index, name)
+      if (!error) return
+      useToastStore.getState().showToast(error)
+    }
+    setDraft(value)
   }
 
   return (
     <input
+      aria-label={`Variable ${index + 1} name`}
       value={draft}
       maxLength={2}
-      onChange={(e) => setDraft(e.target.value.toUpperCase())}
+      onChange={(event) => setDraft(event.target.value.toUpperCase())}
       onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') { e.currentTarget.blur() }
-        if (e.key === 'Escape') { setDraft(storeValue); e.currentTarget.blur() }
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') cancelled.current = true
+        if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
       }}
-      className="w-9 h-7 text-center text-sm font-mono font-bold bg-surface border border-border-theme rounded focus:border-[#4F6EF7] outline-none text-text-primary transition-colors"
+      className="kmap-input w-8 px-0 text-center font-bold"
     />
   )
 }
 
-// ── Main controls bar ──────────────────────────────────────────────────────────
-interface KMapControlsProps {
-  projectId?: string | undefined
-}
-
-export default function KMapControls({ projectId }: KMapControlsProps = {}) {
-  const params = useParams()
-  const effectiveProjectId = projectId || (params?.projectId as string | undefined)
-  const {
-    variables,
-    setVariables,
-    variableNames,
-    setVariableName,
-    reset,
-    loadFromSOP,
-    fillAll,
-    invertCells,
-  } = useKMapStore()
+export default function KMapControls({ projectId }: { projectId?: string | undefined }) {
+  const { variables, variableNames, cellValues, setVariables, reset, loadFromSOP } = useKMapStore()
   const [sopInput, setSopInput] = useState('')
+  const [sopError, setSopError] = useState<string | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const hasValues = cellValues.some((value) => value !== 0)
 
-  function handleLoadSOP() {
-    if (!sopInput.trim()) return
-    const error = loadFromSOP(sopInput.trim())
-    if (error) {
-      useToastStore.getState().showToast(error)
-      return
-    }
-    setSopInput('')
-  }
+  async function exportPng() {
+    const target = document.getElementById('kmap-export-area')
+    if (!target || exporting) return
 
-  async function handleExportKMap() {
-    const target = document.querySelector('#kmap-export-area') as HTMLElement | null
-    if (!target) return
-    const isDark = document.documentElement.getAttribute('data-theme') !== 'light'
-    const bgColor = isDark ? '#000000' : '#ffffff'
+    setExporting(true)
+    const snapshot = target.cloneNode(true) as HTMLElement
+    snapshot.removeAttribute('id')
+    snapshot.classList.add('kmap-export-layout')
+    const host = document.createElement('div')
+    host.className = 'kmap-export-host'
+    host.setAttribute('aria-hidden', 'true')
+    host.append(snapshot)
+    target.parentElement?.append(host)
+
     try {
-      const dataUrl = await toPng(target, {
-        backgroundColor: bgColor,
+      const dataUrl = await toPng(snapshot, {
+        backgroundColor: getComputedStyle(target).backgroundColor,
         pixelRatio: 2,
+        filter: (node) => !(node instanceof HTMLElement && node.hasAttribute('data-kmap-export-ignore')),
       })
-      const a = document.createElement('a')
-      a.href = dataUrl
-      a.download = effectiveProjectId ? `klyro-kmap-${effectiveProjectId}.png` : 'klyro-kmap.png'
-      a.click()
-    } catch (err) {
-      console.error('K-Map PNG export failed:', err)
+      const link = document.createElement('a')
+      link.href = dataUrl
+      link.download = projectId ? `klyro-kmap-${projectId}.png` : 'klyro-kmap.png'
+      link.click()
+    } catch {
+      useToastStore.getState().showToast('Could not export the K-Map as PNG.')
+    } finally {
+      host.remove()
+      setExporting(false)
     }
   }
 
   return (
-    <div className="flex items-center gap-4 px-4 py-2.5 border-b border-border-theme shrink-0 bg-surface flex-wrap">
-      {/* Variable count selector */}
-      <div className="flex items-center gap-2">
-        <span className="text-xs font-semibold text-text-secondary uppercase tracking-wide">Variables</span>
-        <div className="flex gap-1">
-          {([2, 3, 4, 5] as VarCount[]).map((n) => (
-            <button
-              key={n}
-              onClick={() => setVariables(n)}
-              className={`w-8 h-7 rounded text-sm font-bold transition-colors cursor-pointer ${
-                variables === n
-                  ? 'bg-[#4F6EF7] text-white'
-                  : 'bg-neutral-800 text-neutral-400 hover:bg-neutral-700 hover:text-white'
-              }`}
-            >
-              {n}
-            </button>
-          ))}
+    <div className="shrink-0 border-b border-border-theme bg-surface px-3 py-2.5 sm:px-5">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
+        <div className="kmap-control-group" role="group" aria-label="Number of variables">
+          <span className="kmap-control-label">Variables</span>
+          <div className="flex gap-1">
+            {variableCounts.map((count) => (
+              <button type="button" key={count} aria-pressed={variables === count}
+                className="kmap-button min-w-8 justify-center font-mono"
+                onClick={() => {
+                  if (count !== variables && (!hasValues || window.confirm('Changing the variable count clears the current map. Continue?'))) {
+                    setVariables(count)
+                    setSopError(null)
+                  }
+                }}>
+                {count}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
 
-      <div className="w-px h-5 bg-border-theme" />
-
-      {/* Variable name inputs */}
-      <div className="flex items-center gap-2">
-        <span className="text-xs font-semibold text-text-secondary uppercase tracking-wide">Names</span>
-        <div className="flex gap-1.5">
-          {variableNames.slice(0, variables).map((name, i) => (
-            <VarNameInput
-              key={i}
-              storeValue={name}
-              index={i}
-              onCommit={setVariableName}
-            />
-          ))}
+        <div className="kmap-control-group" role="group" aria-label="Variable names">
+          <span className="kmap-control-label">Names</span>
+          <div className="flex gap-1">
+            {variableNames.slice(0, variables).map((name, index) => (
+              <VarNameInput key={index} value={name} index={index} />
+            ))}
+          </div>
         </div>
-      </div>
 
-      <div className="w-px h-5 bg-border-theme" />
-
-      {/* SOP → K-Map reverse sync */}
-      <div className="flex items-center gap-1.5">
-        <span className="text-xs font-semibold text-text-secondary uppercase tracking-wide shrink-0">Load SOP</span>
-        <input
-          value={sopInput}
-          onChange={(e) => setSopInput(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && handleLoadSOP()}
-          placeholder="e.g. A'B + BC'"
-          className="h-7 px-2 text-xs font-mono bg-surface border border-border-theme rounded focus:border-[#4F6EF7] outline-none text-text-primary w-36 transition-colors placeholder:text-neutral-500"
-        />
-        <button
-          onClick={handleLoadSOP}
-          title="Fill K-Map from SOP"
-          className="h-7 px-2 flex items-center gap-1 text-xs text-neutral-400 hover:text-[#4F6EF7] border border-border-theme rounded hover:border-[#4F6EF7] transition-colors cursor-pointer"
-        >
-          <ArrowDownToLine size={12} />
-        </button>
-      </div>
-
-      <div className="w-px h-5 bg-border-theme" />
-
-      {/* Quick Fill actions */}
-      <div className="flex items-center gap-1.5">
-        <span className="text-xs font-semibold text-text-secondary uppercase tracking-wide shrink-0">Quick Fill</span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => fillAll(0)}
-            title="Set all cells to 0"
-            className="h-7 px-2 text-xs font-mono font-bold bg-neutral-800 text-neutral-300 hover:bg-neutral-700 hover:text-white rounded transition-colors cursor-pointer"
-          >
-            All 0
+        <form className="kmap-control-group max-w-full" onSubmit={(event) => {
+          event.preventDefault()
+          if (!sopInput.trim()) return
+          const error = loadFromSOP(sopInput.trim())
+          setSopError(error)
+          if (!error) setSopInput('')
+        }}>
+          <label className="kmap-control-label" htmlFor="kmap-sop-input">Load SOP</label>
+          <input
+            id="kmap-sop-input"
+            value={sopInput}
+            onChange={(event) => { setSopInput(event.target.value); setSopError(null) }}
+            placeholder="e.g. A'B + BC'"
+            aria-invalid={Boolean(sopError)}
+            aria-describedby={sopError ? 'kmap-sop-error' : undefined}
+            className="kmap-input w-36 min-w-0 flex-auto px-2"
+          />
+          <button type="submit" disabled={!sopInput.trim()} className="kmap-button" aria-label="Apply SOP expression" title="Apply SOP expression">
+            <ArrowDownToLine size={14} aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            onClick={() => fillAll(1)}
-            title="Set all cells to 1"
-            className="h-7 px-2 text-xs font-mono font-bold bg-neutral-800 text-neutral-300 hover:bg-neutral-700 hover:text-white rounded transition-colors cursor-pointer"
-          >
-            All 1
+        </form>
+
+        <div className="kmap-control-group" role="group" aria-label="Quick fill">
+          <span className="kmap-control-label">Quick fill</span>
+          <div className="flex gap-1">
+            {fillActions.map(({ label, title, run }) => (
+              <button key={label} type="button" title={title} className="kmap-button font-mono" onClick={run}>{label}</button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:ml-auto">
+          <button type="button" disabled={exporting} className="kmap-button" onClick={exportPng}>
+            <Download size={14} aria-hidden="true" /> {exporting ? 'Exporting…' : 'Export PNG'}
           </button>
-          <button
-            type="button"
-            onClick={invertCells}
-            title="Invert all cells (0 ↔ 1)"
-            className="h-7 px-2 text-xs font-mono font-bold bg-neutral-800 text-neutral-300 hover:bg-neutral-700 hover:text-white rounded transition-colors cursor-pointer"
-          >
-            Invert
+          <button type="button" disabled={!hasValues} className="kmap-button" onClick={() => {
+            if (window.confirm('Reset all map values to 0?')) reset()
+          }}>
+            <RotateCcw size={14} aria-hidden="true" /> Reset
           </button>
         </div>
       </div>
-
-      <div className="ml-auto flex items-center gap-2">
-        <button
-          onClick={handleExportKMap}
-          title="Export K-Map as PNG"
-          className="flex items-center gap-1.5 text-xs text-neutral-400 hover:text-text-primary transition-colors px-2.5 py-1.5 rounded hover:bg-neutral-800 cursor-pointer"
-        >
-          <Download size={12} />
-          Export PNG
-        </button>
-        <button
-          onClick={reset}
-          title="Reset K-Map"
-          className="flex items-center gap-1.5 text-xs text-neutral-400 hover:text-red-400 transition-colors px-2.5 py-1.5 rounded hover:bg-red-400/10 cursor-pointer"
-        >
-          <RotateCcw size={12} />
-          Reset
-        </button>
-      </div>
+      {sopError && <p id="kmap-sop-error" role="alert" className="mt-2 text-xs text-[var(--kmap-error)]">{sopError}</p>}
     </div>
   )
 }
