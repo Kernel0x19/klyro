@@ -110,6 +110,7 @@ export default function ExpressionOutput({ userId }: ExpressionOutputProps) {
     essentialPIs,
     primeImplicants,
     variableNames,
+    variables,
     hoveredGroupId,
     setHoveredGroupId,
   } = useKMapStore()
@@ -170,7 +171,7 @@ export default function ExpressionOutput({ userId }: ExpressionOutputProps) {
       return
     }
 
-    const result = synthesizeCircuitFromSOP(minimalSOP, variableNames)
+    const result = synthesizeCircuitFromSOP(minimalSOP, variableNames.slice(0, variables))
     if (!result.success) {
       useToastStore.getState().showToast(result.error ?? 'Failed to build circuit.')
       return

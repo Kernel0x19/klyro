@@ -1,10 +1,13 @@
 import { create } from 'zustand'
 import { temporal } from 'zundo'
 import type { Edge } from '@xyflow/react'
+import type { SignalState } from '@/lib/simulationEngine'
 
 interface EditorEdgesState {
   edges: Edge[]
   setEdges: (edges: Edge[]) => void
+  edgeSignals: Record<string, SignalState>
+  setEdgeSignals: (edgeSignals: Record<string, SignalState>) => void
   hoveredEdgeId: string | null
   setHoveredEdgeId: (id: string | null) => void
 }
@@ -14,12 +17,14 @@ export const useEditorEdgesStore = create<EditorEdgesState>()(
     (set) => ({
       edges: [],
       setEdges: (edges) => set({ edges }),
+      edgeSignals: {},
+      setEdgeSignals: (edgeSignals) => set({ edgeSignals }),
       hoveredEdgeId: null,
       setHoveredEdgeId: (hoveredEdgeId) => set({ hoveredEdgeId }),
     }),
     {
-      // Only track edges in undo history, not hover state
       partialize: (state) => ({ edges: state.edges }),
+      equality: (past, current) => past.edges === current.edges,
     }
   )
 )

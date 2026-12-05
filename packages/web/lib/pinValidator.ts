@@ -1,5 +1,5 @@
-import type { Connection } from '@xyflow/react'
-import { IC_LIBRARY } from './icLibrary'
+import type { Connection, Edge } from '@xyflow/react'
+import { compileBoardNets, findBoardIC, isBoardDriver } from './boardNets'
 export interface PinInfo {
   nodeId: string
   handleId: string
@@ -12,13 +12,6 @@ export interface PinInfo {
 export interface ValidationResult {
   valid: boolean
   message: string
-}
-function findIC(partNumber: string) {
-  for (const cat of IC_LIBRARY) {
-    const found = cat.ics.find((ic) => ic.part === partNumber)
-    if (found) return found
-  }
-  return null
 }
 export function resolvePinInfo(
   nodeId: string | null | undefined,
@@ -85,7 +78,7 @@ export function resolvePinInfo(
     let icFunction: PinInfo['icFunction'] = undefined
     let pinLabel = `Pin ${pinNum}`
     if (slot?.icDefinition?.partNumber) {
-      const icEntry = findIC(slot.icDefinition.partNumber)
+      const icEntry = findBoardIC(slot.icDefinition.partNumber)
       if (icEntry) {
         const pin = icEntry.pins.find((p) => p.number === pinNum)
         if (pin) {
@@ -111,7 +104,8 @@ export function resolvePinInfo(
 }
 export function validatePinConnection(
   connection: Connection,
-  icSlots: Array<{ slotId: string; icDefinition?: { partNumber: string } | null }>
+  icSlots: Array<{ slotId: string; icDefinition?: { partNumber: string } | null }>,
+  edges: Edge[] = [],
 ): ValidationResult {
   const { source, target, sourceHandle, targetHandle } = connection
   if (!source || !target || !sourceHandle || !targetHandle) {
@@ -231,6 +225,19 @@ export function validatePinConnection(
         message: 'Cannot connect to a No Connect (NC) pin.',
       }
     }
+  }
+  const sameConnection = edges.some((edge) => (
+    edge.source === source && edge.sourceHandle === sourceHandle && edge.target === target && edge.targetHandle === targetHandle
+  ) || (
+    edge.source === target && edge.sourceHandle === targetHandle && edge.target === source && edge.targetHandle === sourceHandle
+  ))
+  if (sameConnection) return { valid: false, message: 'These pins are already wired together.' }
+
+  const connectedNet = compileBoardNets([...edges, connection]).find((net) =>
+    net.some((pin) => pin.nodeId === source && pin.handle === sourceHandle),
+  )
+  if (connectedNet && connectedNet.filter((pin) => isBoardDriver(pin, icSlots)).length > 1) {
+    return { valid: false, message: 'This connection would join two drivers on one net.' }
   }
   return { valid: true, message: '' }
 }

@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react'
 import { useParams } from 'next/navigation'
 import { useKMapStore } from '@/stores/useKMapStore'
+import { useToastStore } from '@/stores/useToastStore'
 import { RotateCcw, ArrowDownToLine, Download } from 'lucide-react'
 import { toPng } from 'html-to-image'
 import type { VarCount } from '@/stores/useKMapStore'
@@ -12,7 +13,7 @@ import type { VarCount } from '@/stores/useKMapStore'
 interface VarNameInputProps {
   storeValue: string   // current value in the store
   index: number
-  onCommit: (index: number, value: string) => void
+  onCommit: (index: number, value: string) => string | null
 }
 
 function VarNameInput({ storeValue, index, onCommit }: VarNameInputProps) {
@@ -26,7 +27,11 @@ function VarNameInput({ storeValue, index, onCommit }: VarNameInputProps) {
   function commit() {
     const trimmed = draft.trim().slice(0, 2)
     if (trimmed) {
-      onCommit(index, trimmed)
+      const error = onCommit(index, trimmed)
+      if (error) {
+        setDraft(storeValue)
+        useToastStore.getState().showToast(error)
+      }
     } else {
       // If cleared entirely, revert to store value
       setDraft(storeValue)
@@ -70,7 +75,11 @@ export default function KMapControls({ projectId }: KMapControlsProps = {}) {
 
   function handleLoadSOP() {
     if (!sopInput.trim()) return
-    loadFromSOP(sopInput.trim())
+    const error = loadFromSOP(sopInput.trim())
+    if (error) {
+      useToastStore.getState().showToast(error)
+      return
+    }
     setSopInput('')
   }
 

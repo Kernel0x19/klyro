@@ -66,7 +66,6 @@ export default function SignalEdge({
   sourceY,
   targetX,
   targetY,
-  data,
   selected,
 }: EdgeProps) {
   const activeTool = useBoardStore((s) => s.activeTool)
@@ -99,7 +98,7 @@ export default function SignalEdge({
     [source, sourceHandleId]
   )
 
-  const state = (data?.signalState as string) ?? 'unconnected'
+  const state = useEditorEdgesStore((s) => s.edgeSignals[id]) ?? 'unconnected'
   const displayColor =
     state === 'unconnected' ? netColor : signalColors[state] ?? netColor
 

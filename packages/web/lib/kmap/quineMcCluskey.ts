@@ -46,7 +46,8 @@ export function buildSOPTerm(
     const name = varNames[i] ?? String.fromCharCode(65 + i)
     terms.push(value & bit ? name : name + "'")
   }
-  return terms.length === 0 ? '1' : terms.join('')
+  const separator = varNames.some((name) => name.length > 1) ? ' · ' : ''
+  return terms.length === 0 ? '1' : terms.join(separator)
 }
 
 // ── Core QM Data Structures ──────────────────────────────────────────────────

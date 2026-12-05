@@ -9,7 +9,8 @@
  * - Convergence detection up to MAX_PROPAGATION_PASSES
  */
 
-import { IC_LIBRARY, type ICEntry } from './icLibrary'
+import type { GateType } from './icLibrary'
+import { boardPinKey, CLOCK_PINS, compileBoardNets, findBoardIC, INPUT_SWITCHES, isBoardDriver } from './boardNets'
 import type { Edge } from '@xyflow/react'
 import type { ICSlot } from '@/stores/useBoardStore'
 import {
@@ -57,7 +58,7 @@ const MAX_PROPAGATION_PASSES = 10
  * @param inputs Array of input signal states
  * @returns Output SignalState ('HIGH', 'LOW', or 'X')
  */
-function evaluateGate(type: string, inputs: SignalState[]): SignalState {
+function evaluateGate(type: GateType, inputs: SignalState[]): SignalState {
   if (inputs.some((i) => i === 'X' || i === 'unconnected')) return 'X'
   const bools = inputs.map((i) => i === 'HIGH')
   switch (type) {
@@ -66,7 +67,6 @@ function evaluateGate(type: string, inputs: SignalState[]): SignalState {
     case 'OR':
       return bools.some(Boolean) ? 'HIGH' : 'LOW'
     case 'NOT':
-    case 'BUFFER_INV':
       return bools[0] ? 'LOW' : 'HIGH'
     case 'NAND':
       return bools.every(Boolean) ? 'LOW' : 'HIGH'
@@ -74,53 +74,7 @@ function evaluateGate(type: string, inputs: SignalState[]): SignalState {
       return bools.some(Boolean) ? 'LOW' : 'HIGH'
     case 'XOR':
       return bools.reduce((a, b) => a !== b) ? 'HIGH' : 'LOW'
-    case 'XNOR':
-      return bools.reduce((a, b) => a !== b) ? 'LOW' : 'HIGH'
-    default:
-      return 'X'
   }
-}
-
-/**
- * Maps standard TTL part number prefixes to primitive gate logic types.
- *
- * @param partNumber IC part number (e.g., '74LS08', '74LS00')
- * @returns The primitive gate type string, or 'X' if unknown/complex
- */
-function getGateType(partNumber: string): string {
-  if (
-    partNumber.includes('00') ||
-    partNumber.includes('03') ||
-    partNumber.includes('38') ||
-    partNumber.includes('132')
-  )
-    return 'NAND'
-  if (partNumber.includes('02') || partNumber.includes('27')) return 'NOR'
-  if (
-    partNumber.includes('04') ||
-    partNumber.includes('05') ||
-    partNumber.includes('14')
-  )
-    return 'NOT'
-  if (
-    partNumber.includes('08') ||
-    partNumber.includes('11') ||
-    partNumber.includes('21')
-  )
-    return 'AND'
-  if (partNumber.includes('32')) return 'OR'
-  if (partNumber.includes('86')) return 'XOR'
-  return 'X'
-}
-
-/**
- * Finds an IC definition from the active IC library catalog.
- *
- * @param partNumber Part number string (e.g., '74LS08')
- * @returns Matching ICEntry or undefined
- */
-function findIC(partNumber: string): ICEntry | undefined {
-  return IC_LIBRARY.flatMap((c) => c.ics).find((ic) => ic.part === partNumber)
 }
 
 /** Internal state snapshot of a sequential IC chip across simulation ticks */
@@ -186,66 +140,28 @@ export function simulateBoard(
   setSignal('main-output-panel', 'pin-VCC', 'HIGH')
   setSignal('main-input-clock-panel', 'input-gnd', 'LOW')
 
-  for (const [pin, isHigh] of Object.entries(inputStates)) {
-    setSignal('main-input-clock-panel', `input-${pin}`, isHigh ? 'HIGH' : 'LOW')
+  for (const pin of INPUT_SWITCHES) {
+    setSignal('main-input-clock-panel', `input-${pin}`, inputStates[pin] ? 'HIGH' : 'LOW')
+  }
+  for (const pin of CLOCK_PINS) {
+    setSignal('main-input-clock-panel', `clock-${pin}`, clockStates[pin] ? 'HIGH' : 'LOW')
   }
 
-  for (const [pin, isHigh] of Object.entries(clockStates)) {
-    setSignal('main-input-clock-panel', `clock-${pin}`, isHigh ? 'HIGH' : 'LOW')
-  }
-
-  /**
-   * Identifies whether a given node pin acts as an electrical output driver.
-   * Drivers push their state onto connected wires and sink pins.
-   */
-  const isDriver = (nodeId: string, pinId: string): boolean => {
-    if (nodeId === 'main-input-clock-panel') return true
-    if (nodeId === 'main-output-panel' && pinId === 'pin-VCC') return true
-    if (nodeId.startsWith('ic-chip-')) {
-      const chipIndex = parseInt(nodeId.replace('ic-chip-', ''), 10) - 1
-      const slot = icSlots[chipIndex]
-      if (!slot?.icDefinition) return false
-      const ic = findIC(slot.icDefinition.partNumber)
-      if (!ic) return false
-      const pinNum = parseInt(pinId.replace('pin-', ''), 10)
-      const pin = ic.pins.find((p) => p.number === pinNum)
-      return pin?.function === 'output'
-    }
-    return false
-  }
-
-  /**
-   * Propagates voltage signals across all connecting wire edges.
-   * Returns true if any target pin's state changed.
-   */
+  const nets = compileBoardNets(edges).map((pins) => ({
+    drivers: pins.filter((pin) => isBoardDriver(pin, icSlots)),
+    sinks: pins.filter((pin) => !isBoardDriver(pin, icSlots)),
+    pins,
+  }))
+  const netSignals = new Map<string, SignalState>()
   const propagateEdges = (): boolean => {
     let changed = false
-    for (const edge of edges) {
-      const sHandle = edge.sourceHandle ?? ''
-      const tHandle = edge.targetHandle ?? ''
-      const sSig = getSignal(edge.source, sHandle)
-      const tSig = getSignal(edge.target, tHandle)
-
-      const sDriver = isDriver(edge.source, sHandle)
-      const tDriver = isDriver(edge.target, tHandle)
-
-      if (sDriver && !tDriver) {
-        if (tSig !== sSig) {
-          setSignal(edge.target, tHandle, sSig)
-          changed = true
-        }
-      } else if (tDriver && !sDriver) {
-        if (sSig !== tSig) {
-          setSignal(edge.source, sHandle, tSig)
-          changed = true
-        }
-      } else {
-        // If neither is explicitly an IC output driver, propagate connected signal across the net
-        if (sSig !== 'unconnected' && tSig === 'unconnected') {
-          setSignal(edge.target, tHandle, sSig)
-          changed = true
-        } else if (tSig !== 'unconnected' && sSig === 'unconnected') {
-          setSignal(edge.source, sHandle, tSig)
+    for (const { drivers, sinks, pins } of nets) {
+      const driver = drivers[0]
+      const signal = drivers.length > 1 ? 'X' : driver ? getSignal(driver.nodeId, driver.handle) : 'unconnected'
+      for (const pin of pins) netSignals.set(boardPinKey(pin), signal)
+      for (const { nodeId, handle } of sinks) {
+        if (getSignal(nodeId, handle) !== signal) {
+          setSignal(nodeId, handle, signal)
           changed = true
         }
       }
@@ -263,7 +179,7 @@ export function simulateBoard(
       const slot = icSlots[i]
       if (!slot?.icDefinition) continue
       const nodeId = `ic-chip-${i + 1}`
-      const ic = findIC(slot.icDefinition.partNumber)
+      const ic = findBoardIC(slot.icDefinition.partNumber)
       if (!ic) continue
 
       // Strict IC Power Requirement: VCC must be connected to HIGH and GND to LOW
@@ -393,7 +309,8 @@ export function simulateBoard(
       }
 
       // ── Standard Multi-Gate SSI Packages (74LS00, 74LS04, 74LS08, etc.) ─
-      const gateType = getGateType(slot.icDefinition.partNumber)
+      const gateType = ic.gateType
+      if (!gateType) continue
       const gateGroups: Record<
         string,
         {
@@ -423,7 +340,7 @@ export function simulateBoard(
         }
       }
 
-      for (const gate of Object.values(gateGroups)) {
+      for (const gate of ic.gateGroups ?? Object.values(gateGroups)) {
         if (gate.output === -1) continue
         const inputSignals = gate.inputs.map((pinNum) =>
           getSignal(nodeId, `pin-${pinNum}`)
@@ -451,31 +368,12 @@ export function simulateBoard(
   const outputStates: Record<string, boolean> = {}
   const outputNode = pinSignals['main-output-panel'] ?? {}
   for (const [pinId, state] of Object.entries(outputNode)) {
-    const pinName = pinId.replace('pin-', '')
-    outputStates[pinName] = state === 'HIGH'
+    if (pinId !== 'pin-VCC') outputStates[pinId.replace('pin-', '')] = state === 'HIGH'
   }
 
-  for (const edge of edges) {
-    if (edge.source === 'main-output-panel' && edge.sourceHandle?.startsWith('pin-')) {
-      const pinName = edge.sourceHandle.replace('pin-', '')
-      const sig = getSignal(edge.target, edge.targetHandle ?? '')
-      if (sig === 'HIGH') outputStates[pinName] = true
-    } else if (edge.target === 'main-output-panel' && edge.targetHandle?.startsWith('pin-')) {
-      const pinName = edge.targetHandle.replace('pin-', '')
-      const sig = getSignal(edge.source, edge.sourceHandle ?? '')
-      if (sig === 'HIGH') outputStates[pinName] = true
-    }
-  }
-
-  // 3. Annotate wire edges with their resolved digital SignalState for live styling
   const updatedEdges = edges.map((edge) => {
-    const sSig = getSignal(edge.source, edge.sourceHandle ?? '')
-    const tSig = getSignal(edge.target, edge.targetHandle ?? '')
-    const signal = sSig !== 'unconnected' ? sSig : tSig
-    return {
-      ...edge,
-      data: { ...edge.data, signalState: signal },
-    }
+    const signal = netSignals.get(boardPinKey({ nodeId: edge.source, handle: edge.sourceHandle ?? '' }))
+    return { ...edge, data: { ...edge.data, signalState: signal ?? 'unconnected' } }
   })
 
   return { updatedEdges, outputStates, pinSignals, updatedChipStates }
