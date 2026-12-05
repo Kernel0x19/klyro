@@ -22,11 +22,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { signOut } from '@/lib/supabase/auth'
 import { useBoardStore } from '@/stores/useBoardStore'
-import { saveBoardState } from '@/lib/circuitService'
-import { serializeBoardState } from '@/lib/boardStateSerializer'
-import { computeCircuitSnapshot } from '@/lib/circuitSnapshot'
-import { useEditorEdgesStore } from '@/stores/useEditorEdgesStore'
-import { useKMapStore } from '@/stores/useKMapStore'
+import { useProjectSave } from '@/components/editor/ProjectSync'
 import { useFSMStore } from '@/stores/useFSMStore'
 import { toPng } from 'html-to-image'
 import { exportReactFlowToPng } from '@/lib/fsm/fsmExport'
@@ -36,7 +32,6 @@ interface EditorActionsProps {
   avatarUrl: string | null
   name: string
   projectId: string
-  userId: string
 }
 
 const SHORTCUTS = [
@@ -58,7 +53,6 @@ export default function EditorActions({
   avatarUrl,
   name,
   projectId,
-  userId,
 }: EditorActionsProps) {
   const [exportOpen, setExportOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -68,62 +62,9 @@ export default function EditorActions({
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const settingsTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const profileTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const {
-    icSlots,
-    inputStates,
-    isPowerOn,
-    resetBoard,
-    togglePower,
-    isDirty,
-    setDirty,
-    showGrid,
-    toggleShowGrid,
-    lastSavedSnapshot,
-    setLastSavedSnapshot,
-  } = useBoardStore()
-  const { edges } = useEditorEdgesStore()
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle')
-
-  // ── Save handler ────────────────────────────────────────────────────────
-  const handleSave = useCallback(async () => {
-    if (saveState === 'saving') return
-    setSaveState('saving')
-    const boardState = serializeBoardState(icSlots, edges, inputStates, isPowerOn)
-    const { error } = await saveBoardState(projectId, userId, boardState)
-    if (!error) {
-      setSaveState('saved')
-      const currentSnap = computeCircuitSnapshot(icSlots, edges)
-      setLastSavedSnapshot(currentSnap)
-      setDirty(false)
-      setTimeout(() => setSaveState('idle'), 2000)
-    } else {
-      setSaveState('idle')
-    }
-  }, [saveState, icSlots, edges, inputStates, isPowerOn, projectId, userId, setLastSavedSnapshot, setDirty])
-
-  // ── Auto-save (debounced 30s when dirty) ────────────────────────────────
-  useEffect(() => {
-    if (!isDirty || !userId) return
-    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current)
-    autoSaveTimer.current = setTimeout(() => {
-      handleSave()
-    }, 30_000)
-    return () => {
-      if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current)
-    }
-  }, [isDirty, icSlots, edges, handleSave, userId])
-
-  // ── Sync dirty state with last saved snapshot ─────────────────────────────
-  useEffect(() => {
-    if (lastSavedSnapshot === null) return
-    const current = computeCircuitSnapshot(icSlots, edges)
-    const dirty = current !== lastSavedSnapshot
-    if (dirty !== isDirty) {
-      setDirty(dirty)
-    }
-  }, [icSlots, edges, lastSavedSnapshot, isDirty, setDirty])
+  const { resetBoard, togglePower, showGrid, toggleShowGrid, isPowerOn } = useBoardStore()
+  const { isDirty, status, save } = useProjectSave()
+  const handleSave = useCallback(() => save(), [save])
 
   // ── Ctrl+S shortcut ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -311,7 +252,8 @@ export default function EditorActions({
         <button
           type="button"
           onClick={handleSave}
-          title="Save (Ctrl+S)"
+          disabled={status.state === 'saving'}
+          title="Save project (Ctrl+S)"
           className="flex items-center justify-center cursor-pointer"
         >
           <Save
@@ -421,13 +363,7 @@ export default function EditorActions({
                 Account
               </Link>
               <button
-                onClick={() => {
-                  useFSMStore.getState().reset()
-                  useKMapStore.getState().reset()
-                  useBoardStore.getState().resetBoard()
-                  useEditorEdgesStore.getState().setEdges([])
-                  signOut()
-                }}
+                onClick={() => signOut()}
                 className="w-full px-4 py-2.5 flex items-center gap-2.5 text-sm font-medium text-neutral-800 dark:text-white hover:bg-red-500/10 hover:text-red-400 transition-colors duration-150 cursor-pointer border-t border-neutral-200 dark:border-neutral-700/60"
               >
                 <LogOut size={14} />
@@ -439,13 +375,22 @@ export default function EditorActions({
       </div>
 
       {/* Save state toast */}
-      {saveState !== 'idle' && (
+      {status.state !== 'idle' && (
         <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 bg-[#1a1a1a] border border-neutral-700/60 rounded-xl shadow-xl">
-          {saveState === 'saving' ? (
+          {status.state === 'saving' ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin text-[#4F6EF7]" />
               <span className="text-sm font-medium text-neutral-300">Saving...</span>
             </>
+          ) : status.state === 'error' ? (
+            <div role="alert" className="max-w-sm text-sm text-red-300">
+              <p>{status.message}</p>
+              {status.conflict && (
+                <button type="button" className="mt-2 underline" onClick={() => {
+                  if (window.confirm('Replace the saved versions of the changed modules with your draft?')) save(true)
+                }}>Save my draft over the conflicting changes</button>
+              )}
+            </div>
           ) : (
             <>
               <Check className="w-4 h-4 text-green-400" />

@@ -257,9 +257,6 @@ export default function ExpressionOutput({ userId }: ExpressionOutputProps) {
         return
       }
 
-      // Also set client stores so the editor renders the circuit instantly
-      applyToCurrentBoard(pendingSynthesis)
-
       setIsModalOpen(false)
       setPendingSynthesis(null)
       setIsSubmitting(false)

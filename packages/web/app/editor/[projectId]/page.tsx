@@ -3,7 +3,7 @@ import Topbar from '@/components/editor/Topbar'
 import ProjectSync from '@/components/editor/ProjectSync'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import EditorCanvas from '@/components/editor/EditorCanvas'
-import GuestRedirect from '@/components/editor/GuestRedirect'
+import CanvasToast from '@/components/editor/canvas/CanvasToast'
 import PropertiesPanel from '@/components/editor/PropertiesPanel'
 import BottomPanel from '@/components/editor/BottomPanel'
 import KMapModule from '@/components/kmap/KMapModule'
@@ -36,37 +36,34 @@ export default async function EditorPage({ params, searchParams }: Props) {
     if (circuit) projectName = circuit.name
   }
   return (
-    <div className="h-screen flex flex-col overflow-hidden bg-bg text-text-primary">
-      <ProjectSync
-        projectId={projectId}
-        isLoggedIn={!!user}
-        userId={user?.id}
-      />
-      {!user && <GuestRedirect currentProjectId={projectId} />}
-      <Topbar
-        avatarUrl={avatarUrl}
-        name={name}
-        projectName={projectName}
-        projectId={projectId}
-        userId={user?.id}
-        activeModule={activeModule}
-      />
-      {isKMap ? (
-        <KMapModule projectId={projectId} {...(user?.id ? { userId: user.id } : {})} />
-      ) : isFSM ? (
-        <FSMModule projectId={projectId} {...(user?.id ? { userId: user.id } : {})} />
-      ) : (
-        <div className="flex flex-1 overflow-hidden gap-1">
-          <Sidebar />
-          <div className="flex-1 flex flex-col overflow-hidden border-l-2 border-t-2 border-r-2 border-border-theme">
-            <main className="flex-1 overflow-hidden">
-              <EditorCanvas />
-            </main>
-            <BottomPanel />
+    <ProjectSync key={`${user?.id ?? 'guest'}:${projectId}`} projectId={projectId} userId={user?.id}>
+      <div className="relative h-screen flex flex-col overflow-hidden bg-bg text-text-primary">
+        <Topbar
+          avatarUrl={avatarUrl}
+          name={name}
+          projectName={projectName}
+          projectId={projectId}
+          userId={user?.id}
+          activeModule={activeModule}
+        />
+        {isKMap ? (
+          <KMapModule projectId={projectId} {...(user?.id ? { userId: user.id } : {})} />
+        ) : isFSM ? (
+          <FSMModule projectId={projectId} {...(user?.id ? { userId: user.id } : {})} />
+        ) : (
+          <div className="flex flex-1 overflow-hidden gap-1">
+            <Sidebar />
+            <div className="flex-1 flex flex-col overflow-hidden border-l-2 border-t-2 border-r-2 border-border-theme">
+              <main className="flex-1 overflow-hidden">
+                <EditorCanvas />
+              </main>
+              <BottomPanel />
+            </div>
+            <PropertiesPanel />
           </div>
-          <PropertiesPanel />
-        </div>
-      )}
-    </div>
+        )}
+        <CanvasToast />
+      </div>
+    </ProjectSync>
   )
 }

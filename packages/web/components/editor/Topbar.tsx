@@ -49,7 +49,7 @@ export default function Topbar({
       <Suspense fallback={null}>
         <ModuleSelection initialModule={activeModule} />
       </Suspense>
-      <EditorActions avatarUrl={avatarUrl} name={name} projectId={pid} userId={uid} />
+      <EditorActions avatarUrl={avatarUrl} name={name} projectId={pid} />
     </nav>
   )
 }

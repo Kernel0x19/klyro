@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react'
 import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import ModuleTransitionOverlay from './ModuleTransitionOverlay'
 
-const Modules = ['Board', 'K-Map Visualiser', 'FSM', 'PLD', 'HDL', 'Learn']
+const Modules = ['Board', 'K-Map Visualiser', 'FSM']
 
 function toParam(module: string) {
   return module.toLowerCase().replace(/\s+/g, '-')

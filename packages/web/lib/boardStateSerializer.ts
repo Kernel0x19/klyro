@@ -13,6 +13,7 @@
 import type { Edge } from '@xyflow/react'
 import type { ICSlot } from '@/stores/useBoardStore'
 import type { SavedKMapState } from '@/lib/kmap/types'
+import type { SavedFSMState } from '@/lib/fsm/types'
 
 /** Serialized JSON schema format for persisted breadboard circuits */
 export interface SavedBoardState {
@@ -30,8 +31,11 @@ export interface SavedBoardState {
   }[]
   inputStates: Record<string, boolean>
   isPowerOn: boolean
-  /** K-Map state bundled alongside the board — optional for backwards compat */
+}
+
+export interface SavedProjectState extends Partial<SavedBoardState> {
   kmap?: SavedKMapState
+  fsm?: SavedFSMState
 }
 
 /** Current serializer schema version */
@@ -91,14 +95,14 @@ export function deserializeBoardState(raw: SavedBoardState): {
     icDefinition: null,
     isSelected: false,
   }))
-  const slotMap = new Map((raw.icSlots || []).map((s) => [s.slotId, s]))
+  const slotMap = new Map((Array.isArray(raw.icSlots) ? raw.icSlots : []).map((s) => [s.slotId, s]))
   const icSlots: ICSlot[] = defaultSlots.map((ds) => {
     const found = slotMap.get(ds.slotId)
     return found
       ? { slotId: found.slotId, icDefinition: found.icDefinition, isSelected: false }
       : ds
   })
-  const edges: Edge[] = (raw.edges || []).map((e) => ({
+  const edges: Edge[] = (Array.isArray(raw.edges) ? raw.edges : []).map((e) => ({
     id: e.id,
     source: e.source,
     sourceHandle: e.sourceHandle,
@@ -111,8 +115,8 @@ export function deserializeBoardState(raw: SavedBoardState): {
   return {
     icSlots,
     edges,
-    inputStates: raw.inputStates,
-    isPowerOn: raw.isPowerOn,
+    inputStates: raw.inputStates ?? {},
+    isPowerOn: raw.isPowerOn ?? true,
   }
 }
 

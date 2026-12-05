@@ -1,110 +1,71 @@
 import { createClient } from './supabase/client'
-import type { SavedBoardState } from './boardStateSerializer'
-import type { SavedKMapState } from './kmap/types'
+import type { SavedBoardState, SavedProjectState } from './boardStateSerializer'
+import {
+  applyProjectChanges,
+  checkProjectConflicts,
+  combineProjectSections,
+  createProjectId,
+  getProjectSections,
+  writeProjectDraft,
+  type ProjectChanges,
+} from './projectState'
 
-export async function saveBoardState(
-  projectId: string,
-  userId: string,
-  boardState: SavedBoardState
-): Promise<{ error: string | null }> {
-  const supabase = createClient()
-  const { error } = await supabase
-    .from('circuits')
-    .update({
-      board_state: boardState,
-      last_edited: new Date().toISOString(),
-    })
-    .eq('project_id', projectId)
-    .eq('user_id', userId)
-  if (error) return { error: error.message }
-  return { error: null }
+async function loadProjectRow(projectId: string, userId: string) {
+  return createClient().from('circuits').select('board_state, last_edited')
+    .eq('project_id', projectId).eq('user_id', userId).maybeSingle()
 }
 
-export async function loadBoardState(
-  projectId: string,
-  userId: string
-): Promise<{ data: SavedBoardState | null; error: string | null }> {
-  const supabase = createClient()
-  const { data, error } = await supabase
-    .from('circuits')
-    .select('board_state')
-    .eq('project_id', projectId)
-    .eq('user_id', userId)
-    .single()
+export async function loadProjectState(projectId: string, userId: string) {
+  const { data, error } = await loadProjectRow(projectId, userId)
   if (error) return { data: null, error: error.message }
-  if (!data?.board_state) return { data: null, error: null }
-  return { data: data.board_state as SavedBoardState, error: null }
+  if (!data) return { data: null, error: 'This project no longer exists or could not be opened.' }
+  return { data: data.board_state as SavedProjectState | null, error: null }
 }
 
-/**
- * Save only the K-Map state into the existing board_state JSONB blob.
- * Uses a JSON merge-patch so the board data is never overwritten.
- */
-export async function saveKMapState(
-  projectId: string,
-  userId: string,
-  kmap: SavedKMapState
-): Promise<{ error: string | null }> {
-  // Load current state first to merge
-  const { data: current } = await loadBoardState(projectId, userId)
-  const merged: SavedBoardState = current
-    ? { ...current, kmap }
-    : {
-        version: '0.1.0',
-        icSlots: [],
-        edges: [],
-        inputStates: {},
-        isPowerOn: false,
-        kmap,
-      }
-  return saveBoardState(projectId, userId, merged)
+/** Use the row timestamp as a compare-and-swap token. Retry unrelated concurrent writes. */
+export async function saveProjectChanges(projectId: string, userId: string, changes: ProjectChanges):
+Promise<{ error: string | null; conflict?: boolean }> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data: row, error: readError } = await loadProjectRow(projectId, userId)
+    if (readError) return { error: readError.message }
+    if (!row) return { error: 'This project no longer exists or could not be opened.' }
+
+    const remote = getProjectSections(row.board_state as SavedProjectState | null)
+    const conflicts = checkProjectConflicts(remote, changes)
+    if (conflicts.length) {
+      return { error: `Another session changed ${conflicts.map((section) => section === 'kmap' ? 'the K-map' : `the ${section}`).join(', ')}. Your draft is still available.`, conflict: true }
+    }
+    const boardState = combineProjectSections(applyProjectChanges(remote, changes))
+    const previousTimestamp = row.last_edited as string
+    const nextTimestamp = new Date(Math.max(Date.now(), Date.parse(previousTimestamp) + 1)).toISOString()
+    const { data, error } = await createClient().from('circuits')
+      .update({ board_state: boardState, last_edited: nextTimestamp })
+      .eq('project_id', projectId).eq('user_id', userId).eq('last_edited', previousTimestamp)
+      .select('project_id').maybeSingle()
+    if (error) return { error: error.message }
+    if (data) return { error: null }
+  }
+  return { error: 'The project changed while saving. Your edits are still available. Try saving again.' }
 }
 
-/**
- * Load the K-Map state from the board_state blob.
- * Returns null if no K-Map state has been saved yet.
- */
-export async function loadKMapState(
-  projectId: string,
-  userId: string
-): Promise<{ data: SavedKMapState | null; error: string | null }> {
-  const { data, error } = await loadBoardState(projectId, userId)
-  if (error) return { data: null, error }
-  if (!data?.kmap) return { data: null, error: null }
-  return { data: data.kmap, error: null }
-}
-
-/**
- * Create a brand-new circuit project with a pre-populated board state.
- */
 export async function createProjectWithBoardState(
   userId: string | undefined,
   projectName: string,
-  boardState: SavedBoardState
+  boardState: SavedBoardState,
 ): Promise<{ projectId: string; error: string | null }> {
-  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789'
-  const newProjectId = Array.from(
-    { length: 10 },
-    () => chars[Math.floor(Math.random() * chars.length)]
-  ).join('')
-
+  const projectId = createProjectId()
   if (!userId) {
-    return { projectId: newProjectId, error: null }
+    const stored = writeProjectDraft(projectId, undefined, { board: { base: null, value: boardState } })
+    return { projectId, error: stored ? null : 'The browser could not store the new project.' }
   }
 
-  const supabase = createClient()
-  const { error } = await supabase.from('circuits').insert({
+  const { error } = await createClient().from('circuits').insert({
     user_id: userId,
     name: projectName,
     module: 'board',
-    project_id: newProjectId,
+    project_id: projectId,
     board_state: boardState,
     last_edited: new Date().toISOString(),
   })
-
-  if (error) {
-    return { projectId: newProjectId, error: error.message }
-  }
-
-  return { projectId: newProjectId, error: null }
+  return { projectId, error: error?.message ?? null }
 }

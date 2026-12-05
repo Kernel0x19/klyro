@@ -33,12 +33,13 @@ export default function ProjectTitle({
     if (trimmed === initialTitle) return
     if (!projectId || !userId) return
     setSaveState('saving')
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('circuits')
-      .update({ name: trimmed, last_edited: new Date().toISOString() })
+      .update({ name: trimmed })
       .eq('project_id', projectId)
       .eq('user_id', userId)
-    if (!error) {
+      .select('project_id').maybeSingle()
+    if (!error && data) {
       setSaveState('saved')
       setTimeout(() => setSaveState('idle'), 2000)
     } else {

@@ -34,7 +34,8 @@ packages/web/
 │   ├── manhattanRouter.ts    # Orthogonal wire routing between pins
 │   └── simulationEngine.ts   # Discrete IC logic evaluation and edge propagation loop
 └── stores/                   # Zustand stores
-    ├── useBoardStore.ts      # Canvas state, IC placements, wires, undo/redo (zundo)
+    ├── useBoardStore.ts      # IC placements, inputs, and simulation state
+    ├── useEditorEdgesStore   # Wire edits, undo/redo, and live wire colors
     ├── useKMapStore.ts       # K-map cells, variable count, truth table, minimized terms
     └── useFSMStore.ts        # States, transitions, ASM chart, state table, active clock
 ```
@@ -99,9 +100,12 @@ packages/web/
   - Fit-all $1600 \times 900$ PNG export centered on the full diagram.
 
 ### 4. State Management (`stores/`)
-- **`useBoardStore`**: Manages placed ICs, pin connections, wire paths, simulation power, and tool modes. Wrapped with `zundo` temporal middleware for full Undo (`Ctrl+Z`) and Redo (`Ctrl+Y`) history.
+- **`useBoardStore`** manages placed ICs, inputs, simulation power, and tool modes.
+- **`useEditorEdgesStore`** records wire edits for Undo (`Ctrl+Z`) and Redo (`Ctrl+Y`). Signal and hover updates do not enter wire history.
 - **`useKMapStore`**: Manages variable count (2–5), custom variable names, cell values (`0`, `1`, `X`), prime implicant groups, and active highlight states.
 - **`useFSMStore`**: Manages states, transitions, input/output variables, active simulation state, view modes, and derived state tables.
+
+Board, K-map, and FSM edits are kept in browser drafts by project. Signed-in projects also save those edits to Supabase and report conflicts if another session edits the same module.
 
 
 ---

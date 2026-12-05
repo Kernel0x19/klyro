@@ -22,7 +22,6 @@ import InputClockSectionNode from './canvas/InputClockSectionNode'
 import { useBoardStore } from '@/stores/useBoardStore'
 import { IC_LIBRARY } from '@/lib/icLibrary'
 import SignalEdge from './canvas/SignalEdge'
-import CanvasToast from './canvas/CanvasToast'
 import { useToastStore } from '@/stores/useToastStore'
 import { validatePinConnection } from '@/lib/pinValidator'
 import { RoutingContext, type BoundingBox } from '@/lib/routingContext'
@@ -532,7 +531,6 @@ function Canvas() {
             </span>
           </Panel>
         </ReactFlow>
-        <CanvasToast />
       </div>
     </RoutingContext.Provider>
   )
