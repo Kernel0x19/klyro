@@ -64,6 +64,66 @@ body {
   font-family: var(--font-sans);
 }
 
+.fsm-workspace {
+  color-scheme: dark;
+  --fsm-control-accent: #4059db;
+  --fsm-chart-label: #c4d4ff;
+  --fsm-chart-label-bg: #141e38;
+}
+
+[data-theme='light'] .fsm-workspace {
+  color-scheme: light;
+  --fsm-chart-label: #2647ad;
+  --fsm-chart-label-bg: #eef2ff;
+}
+
+.fsm-control-label {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.fsm-choice-group {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-elevated);
+}
+
+.fsm-choice,
+.fsm-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fsm-action { border: 1px solid var(--border); }
+.fsm-action:hover:enabled, .fsm-choice:hover:enabled { background: var(--surface-elevated); }
+.fsm-primary-action, .fsm-choice[aria-pressed='true'] {
+  background: var(--fsm-control-accent);
+  color: white;
+}
+.fsm-primary-action:hover:enabled, .fsm-choice[aria-pressed='true']:hover:enabled { background: #334ac5; }
+.fsm-action:disabled, .fsm-choice:disabled { opacity: 0.5; cursor: not-allowed; }
+.fsm-action:focus-visible, .fsm-choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.fsm-empty-grid {
+  background-image: radial-gradient(var(--grid-line) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
 /* Marquee animation */
 
 @keyframes marquee {

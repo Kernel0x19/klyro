@@ -48,6 +48,7 @@ interface FSMStoreState {
   // Actions
   addState: (name?: string, x?: number, y?: number) => void
   updateState: (id: string, updates: Partial<FSMState>) => void
+  moveState: (id: string, position: { x: number; y: number }) => void
   removeState: (id: string) => void
   setInitialState: (id: string) => void
 
@@ -59,6 +60,7 @@ interface FSMStoreState {
   ) => void
   updateTransition: (id: string, updates: Partial<FSMTransition>) => void
   removeTransition: (id: string) => void
+  removeElements: (stateIds: string[], transitionIds: string[]) => void
 
   setMachineType: (type: MachineType) => void
   setEncoding: (encoding: StateEncoding) => void
@@ -153,6 +155,12 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
     })
   },
 
+  moveState: (id, { x, y }) => set((store) => {
+    const state = store.states.find((item) => item.id === id)
+    if (!state || (state.x === x && state.y === y)) return store
+    return { states: store.states.map((item) => item.id === id ? { ...item, x, y } : item) }
+  }),
+
   setInitialState: (id) => {
     const { states, transitions, inputs, outputs, machineType, encoding } = get()
     const newStates = states.map((s) => ({
@@ -166,19 +174,7 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
     })
   },
 
-  removeState: (id) => {
-    const { states, transitions, inputs, outputs, machineType, encoding } = get()
-    const newStates = states.filter((s) => s.id !== id)
-    // Remove transitions connected to this state
-    const newTransitions = transitions.filter((t) => t.fromState !== id && t.toState !== id)
-    const activeStateId = get().activeStateId === id ? (newStates[0]?.id ?? null) : get().activeStateId
-    set({
-      states: newStates,
-      transitions: newTransitions,
-      activeStateId,
-      ...recomputeAll(newStates, newTransitions, inputs, outputs, machineType, encoding),
-    })
-  },
+  removeState: (id) => get().removeElements([id], []),
 
   addTransition: (fromState, toState, condition = '1', mealyOutputs = {}) => {
     const { states, transitions, inputs, outputs, machineType, encoding } = get()
@@ -208,12 +204,27 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
     })
   },
 
-  removeTransition: (id) => {
-    const { states, transitions, inputs, outputs, machineType, encoding } = get()
-    const newTransitions = transitions.filter((t) => t.id !== id)
+  removeTransition: (id) => get().removeElements([], [id]),
+
+  removeElements: (stateIds, transitionIds) => {
+    const { states, transitions, inputs, outputs, machineType, encoding, activeStateId } = get()
+    const removedStates = new Set(stateIds)
+    const removedTransitions = new Set(transitionIds)
+    const remainingStates = states.filter((state) => !removedStates.has(state.id))
+    const remainingTransitions = transitions.filter((transition) =>
+      !removedTransitions.has(transition.id) && !removedStates.has(transition.fromState) && !removedStates.has(transition.toState),
+    )
+    if (remainingStates.length === states.length && remainingTransitions.length === transitions.length) return
+
+    const initial = remainingStates.find((state) => state.isInitial) ?? remainingStates[0]
+    const newStates = initial && !initial.isInitial
+      ? remainingStates.map((state) => state.id === initial.id ? { ...state, isInitial: true } : state)
+      : remainingStates
     set({
-      transitions: newTransitions,
-      ...recomputeAll(states, newTransitions, inputs, outputs, machineType, encoding),
+      states: newStates,
+      transitions: remainingTransitions,
+      activeStateId: activeStateId && !removedStates.has(activeStateId) ? activeStateId : initial?.id ?? null,
+      ...recomputeAll(newStates, remainingTransitions, inputs, outputs, machineType, encoding),
     })
   },
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { generateASMChart } from '@/lib/fsm/asmGenerator'
 import { evaluateCondition, generateInputCombinations, generateStateTable, MAX_FSM_INPUTS } from '@/lib/fsm/stateTableGenerator'
-import { exportStateTableToCSV } from '@/lib/fsm/fsmExporter'
+import { exportStateTableToCSV, exportStateTableToLaTeX, exportStateTableToMarkdown } from '@/lib/fsm/fsmExporter'
 import type { FSMState, FSMTransition } from '@/lib/fsm/types'
 import { useFSMStore } from '@/stores/useFSMStore'
 
@@ -44,5 +44,26 @@ describe('FSM transitions', () => {
   it('escapes literal quotes in CSV names', () => {
     const { rows } = generateStateTable(states, transitions, inputs, [], 'moore', 'binary')
     expect(exportStateTableToCSV(rows, inputs, [])).toContain('"State ""A""",')
+  })
+
+  it('escapes user labels as text in Markdown and LaTeX tables', () => {
+    const namedStates = states.map((state, index) => index === 0 ? { ...state, name: 'A | B_2 & <IDLE>\nNext' } : state)
+    const { rows } = generateStateTable(namedStates, transitions, inputs, ['Z_0'], 'moore', 'binary')
+    expect(exportStateTableToMarkdown(rows, inputs, ['Z_0'])).toContain('A \\| B\\_2 &amp; &lt;IDLE&gt;<br>Next')
+    const latex = exportStateTableToLaTeX(rows, inputs, ['Z_0'])
+    expect(latex).toContain('A | B\\_2 \\& <IDLE> Next')
+    expect(latex).toContain('Out (Z\\_0)')
+  })
+
+  it('deletes selected graph elements and chooses a new initial state when necessary', () => {
+    const store = useFSMStore.getState()
+    store.loadSnapshot({ states, transitions, inputs, outputs: [], machineType: 'moore', encoding: 'binary', viewMode: 'diagram', inputValues: {} })
+    const rows = useFSMStore.getState().tableRows
+    store.moveState('s1', { x: 10, y: 20 })
+    expect(useFSMStore.getState().tableRows).toBe(rows)
+    store.removeElements(['s0'], ['t3'])
+    expect(useFSMStore.getState().transitions).toEqual([])
+    expect(useFSMStore.getState().states.find((state) => state.isInitial)?.id).toBe('s1')
+    expect(useFSMStore.getState().activeStateId).toBe('s1')
   })
 })

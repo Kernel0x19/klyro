@@ -37,7 +37,7 @@ export default function StateNode({ data }: { data: StateNodeData }) {
           title="Initial / Reset State"
           className="absolute -top-8 left-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-none select-none z-10"
         >
-          <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold bg-green-500/20 text-green-400 border border-green-500/50 uppercase tracking-wider shadow-md">
+          <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold bg-green-500/20 text-green-700 dark:text-green-300 border border-green-500/50 uppercase tracking-wider shadow-md">
             INIT
           </span>
           <div className="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] border-t-green-400 -mt-px drop-shadow-sm" />
@@ -64,7 +64,7 @@ export default function StateNode({ data }: { data: StateNodeData }) {
               key={k}
               className={`text-[9px] font-mono px-1 rounded ${
                 v === 1
-                  ? 'bg-green-500/20 text-green-400 font-bold'
+                  ? 'bg-green-500/20 text-green-700 dark:text-green-300 font-bold'
                   : 'bg-neutral-800 text-neutral-400'
               }`}
             >

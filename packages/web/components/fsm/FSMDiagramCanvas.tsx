@@ -9,6 +9,8 @@ import {
   type Edge,
   type Connection,
   type NodeChange,
+  type EdgeChange,
+  type OnDelete,
   MarkerType,
   ConnectionMode,
 } from '@xyflow/react'
@@ -20,15 +22,29 @@ import EditStateModal from './EditStateModal'
 import EditTransitionModal from './EditTransitionModal'
 import { getOptimalEdgeRouting } from '@/lib/fsm/fsmLayout'
 
-export default function FSMDiagramCanvas() {
+function updateSelection(previous: Set<string>, changes: (NodeChange | EdgeChange)[]) {
+  const selectionChanges = changes.filter((change) => change.type === 'select' || change.type === 'remove')
+  if (!selectionChanges.length) return previous
+  const next = new Set(previous)
+  for (const change of selectionChanges) {
+    if (change.type === 'select' && change.selected) next.add(change.id)
+    else next.delete(change.id)
+  }
+  return next
+}
+
+export default function FSMDiagramCanvas({ showLabel }: { showLabel: boolean }) {
   const states = useFSMStore((s) => s.states)
   const transitions = useFSMStore((s) => s.transitions)
   const encodings = useFSMStore((s) => s.encodings)
-  const updateState = useFSMStore((s) => s.updateState)
+  const moveState = useFSMStore((s) => s.moveState)
+  const removeElements = useFSMStore((s) => s.removeElements)
   const addTransition = useFSMStore((s) => s.addTransition)
 
   const [editStateId, setEditStateId] = useState<string | null>(null)
   const [editTransitionId, setEditTransitionId] = useState<string | null>(null)
+  const [selectedStates, setSelectedStates] = useState(() => new Set<string>())
+  const [selectedTransitions, setSelectedTransitions] = useState(() => new Set<string>())
 
   const nodeTypes = useMemo(() => ({ stateNode: StateNode }), [])
   const edgeTypes = useMemo(() => ({ transitionEdge: TransitionEdge }), [])
@@ -38,6 +54,7 @@ export default function FSMDiagramCanvas() {
     return states.map((s) => ({
       id: s.id,
       type: 'stateNode',
+      selected: selectedStates.has(s.id),
       position: { x: s.x, y: s.y },
       width: 96,
       height: 96,
@@ -50,7 +67,7 @@ export default function FSMDiagramCanvas() {
         onEdit: (id: string) => setEditStateId(id),
       },
     }))
-  }, [states, encodings])
+  }, [states, encodings, selectedStates])
 
   // Map FSM transitions to ReactFlow edges with symmetrical arc calculation
   const edges: Edge[] = useMemo(() => {
@@ -73,6 +90,7 @@ export default function FSMDiagramCanvas() {
           source: t.fromState,
           target: t.toState,
           type: 'transitionEdge',
+          selected: selectedTransitions.has(t.id),
           data: {
             condition: t.condition,
             mealyOutputs: t.mealyOutputs,
@@ -97,6 +115,7 @@ export default function FSMDiagramCanvas() {
         sourceHandle: routing.sourceHandle,
         targetHandle: routing.targetHandle,
         type: 'transitionEdge',
+        selected: selectedTransitions.has(t.id),
         markerEnd: {
           type: MarkerType.ArrowClosed,
           color: '#4F6EF7',
@@ -113,21 +132,23 @@ export default function FSMDiagramCanvas() {
         },
       }
     })
-  }, [transitions, states])
+  }, [transitions, states, selectedTransitions])
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) => {
+      setSelectedStates((previous) => updateSelection(previous, changes))
       changes.forEach((change) => {
         if (change.type === 'position' && change.position) {
-          updateState(change.id, {
-            x: change.position.x,
-            y: change.position.y,
-          })
+          moveState(change.id, change.position)
         }
       })
     },
-    [updateState]
+    [moveState]
   )
+
+  const onEdgesChange = useCallback((changes: EdgeChange[]) => {
+    setSelectedTransitions((previous) => updateSelection(previous, changes))
+  }, [])
 
   const onConnect = useCallback(
     (params: Connection) => {
@@ -138,8 +159,13 @@ export default function FSMDiagramCanvas() {
     [addTransition]
   )
 
+  const onDelete = useCallback<OnDelete>(({ nodes, edges }) => {
+    removeElements(nodes.map((node) => node.id), edges.map((edge) => edge.id))
+  }, [removeElements])
+
   return (
-    <div id="fsm-diagram-canvas" className="relative w-full h-full bg-black/40">
+    <div id="fsm-diagram-canvas" className="relative h-full w-full bg-bg">
+      {showLabel && <div className="absolute left-4 top-3 z-10 rounded border border-border-theme bg-surface px-2 py-1 text-xs text-text-secondary">State Diagram</div>}
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -147,7 +173,9 @@ export default function FSMDiagramCanvas() {
         edgeTypes={edgeTypes}
         connectionMode={ConnectionMode.Loose}
         onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
         onConnect={onConnect}
+        onDelete={onDelete}
         fitView
         fitViewOptions={{ padding: 0.3 }}
         minZoom={0.2}
@@ -155,13 +183,13 @@ export default function FSMDiagramCanvas() {
         deleteKeyCode={['Backspace', 'Delete']}
         proOptions={{ hideAttribution: true }}
       >
-        <Background color="#333" gap={20} size={1} />
+        <Background color="var(--grid-line)" gap={20} size={1} />
         <Controls className="!bg-surface !border-border-theme !rounded !shadow-md" />
-        <MiniMap
-          nodeColor="#4F6EF7"
-          maskColor="rgba(0, 0, 0, 0.7)"
-          className="!bg-surface !border-border-theme !rounded !shadow-md"
-        />
+        {states.length > 1 && (
+          <MiniMap nodeColor="var(--accent)" maskColor="color-mix(in srgb, var(--surface-elevated) 65%, transparent)"
+            maskStrokeColor="var(--border)" maskStrokeWidth={2}
+            className="!bg-surface !border-border-theme !rounded !shadow-md" />
+        )}
       </ReactFlow>
 
       {/* Edit State Modal */}

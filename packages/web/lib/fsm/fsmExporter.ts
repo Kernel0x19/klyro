@@ -1,5 +1,20 @@
 import type { StateTableRow } from './types'
 
+function markdownCell(value: string) {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replace(/[\\|`*_[\]~]/g, '\\$&').replace(/\r\n|[\r\n]/g, '<br>')
+}
+
+const latexSpecial: Record<string, string> = {
+  '\\': '\\textbackslash{}', '{': '\\{', '}': '\\}', '$': '\\$', '&': '\\&',
+  '#': '\\#', '_': '\\_', '%': '\\%', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}',
+}
+
+function latexCell(value: string) {
+  return value.replace(/[\\{}$&#_%~^]/g, (character) => latexSpecial[character] ?? character)
+    .replace(/\r\n|[\r\n]/g, ' ')
+}
+
 export function exportStateTableToMarkdown(
   rows: StateTableRow[],
   inputNames: string[],
@@ -16,15 +31,15 @@ export function exportStateTableToMarkdown(
     ...outputNames.map((out) => `Output (${out})`),
   ]
 
-  const headerRow = `| ${headers.join(' | ')} |`
+  const headerRow = `| ${headers.map(markdownCell).join(' | ')} |`
   const dividerRow = `| ${headers.map(() => '---').join(' | ')} |`
 
   const dataRows = rows.map((r) => {
     const cols = [
-      r.presentStateName,
+      markdownCell(r.presentStateName),
       `\`${r.presentStateCode}\``,
       ...inputNames.map((inp) => String(r.inputs[inp] ?? 0)),
-      r.nextStateName,
+      markdownCell(r.nextStateName),
       `\`${r.nextStateCode}\``,
       ...outputNames.map((out) => String(r.outputs[out] ?? 0)),
     ]
@@ -77,10 +92,10 @@ export function exportStateTableToLaTeX(
   const headers = [
     'Present State',
     'Code ($Q$)',
-    ...inputNames.map((inp) => `In ($${inp}$)`),
+    ...inputNames.map((inp) => `In (${latexCell(inp)})`),
     'Next State',
     'Code ($D$)',
-    ...outputNames.map((out) => `Out ($${out}$)`),
+    ...outputNames.map((out) => `Out (${latexCell(out)})`),
   ]
 
   const lines: string[] = [
@@ -93,10 +108,10 @@ export function exportStateTableToLaTeX(
 
   rows.forEach((r) => {
     const cols = [
-      r.presentStateName,
+      latexCell(r.presentStateName),
       r.presentStateCode,
       ...inputNames.map((inp) => String(r.inputs[inp] ?? 0)),
-      r.nextStateName,
+      latexCell(r.nextStateName),
       r.nextStateCode,
       ...outputNames.map((out) => String(r.outputs[out] ?? 0)),
     ]

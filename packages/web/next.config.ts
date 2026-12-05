@@ -20,6 +20,7 @@ const formattedVersion = rawVersion.startsWith('v')
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  devIndicators: false,
 
   turbopack: {
     root: rootDir,

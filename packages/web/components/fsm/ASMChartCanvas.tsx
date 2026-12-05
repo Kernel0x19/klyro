@@ -82,8 +82,8 @@ export default function ASMChartCanvas() {
       type: 'smoothstep',
       pathOptions: { borderRadius: 8, offset: e.offset ?? 28 },
       ...(e.label ? { label: e.label } : {}),
-      labelStyle: { fill: '#93c5fd', fontSize: 11, fontWeight: 700, fontFamily: 'monospace' },
-      labelBgStyle: { fill: '#0c1020', stroke: '#4F6EF7', strokeWidth: 1, rx: 4, ry: 4 },
+      labelStyle: { fill: 'var(--fsm-chart-label)', fontSize: 11, fontWeight: 700, fontFamily: 'monospace' },
+      labelBgStyle: { fill: 'var(--fsm-chart-label-bg)', stroke: 'var(--accent)', strokeWidth: 1, rx: 4, ry: 4 },
       labelBgPadding: [6, 3] as [number, number],
       style: { stroke: '#4F6EF7', strokeWidth: 2 },
       markerEnd: {
@@ -96,9 +96,9 @@ export default function ASMChartCanvas() {
   }, [rawEdges])
 
   return (
-    <div id="fsm-asm-canvas" className="relative w-full h-full bg-black/40">
+    <div id="fsm-asm-canvas" className="relative w-full h-full bg-bg">
       <div className="absolute top-3 left-4 z-10 px-2.5 py-1 rounded bg-surface/90 border border-border-theme backdrop-blur-xs text-[11px] font-mono text-text-secondary select-none">
-        Auto-Generated ASM Chart (Algorithmic State Machine)
+        ASM Chart
       </div>
       <ReactFlow
         nodes={nodes}
@@ -109,7 +109,7 @@ export default function ASMChartCanvas() {
         fitViewOptions={{ padding: 0.25 }}
         minZoom={0.2}
         maxZoom={2.5}
-        nodesDraggable={true}
+        nodesDraggable={false}
         nodesConnectable={false}
         edgesReconnectable={false}
         edgesFocusable={false}
@@ -117,8 +117,8 @@ export default function ASMChartCanvas() {
         deleteKeyCode={null}
         proOptions={{ hideAttribution: true }}
       >
-        <Background color="#333" gap={20} size={1} />
-        <Controls className="!bg-surface !border-border-theme !rounded !shadow-md" />
+        <Background color="var(--grid-line)" gap={20} size={1} />
+        <Controls showInteractive={false} className="!bg-surface !border-border-theme !rounded !shadow-md" />
       </ReactFlow>
     </div>
   )
