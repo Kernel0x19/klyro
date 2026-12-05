@@ -16,7 +16,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>('dark')
 
   useEffect(() => {
-    const saved = localStorage.getItem('klyro-theme') as Theme | null
+    const saved = document.documentElement.dataset.theme
     if (saved === 'light' || saved === 'dark') {
       setTheme(saved)
     }
@@ -25,8 +25,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const toggleTheme = () => {
     const nextTheme: Theme = theme === 'dark' ? 'light' : 'dark'
     document.documentElement.setAttribute('data-theme', nextTheme)
-    localStorage.setItem('klyro-theme', nextTheme)
     setTheme(nextTheme)
+    try {
+      localStorage.setItem('klyro-theme', nextTheme)
+    } catch {
+      // The preference still applies to this tab when browser storage is unavailable.
+    }
   }
 
   return createElement(

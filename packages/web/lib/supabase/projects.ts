@@ -2,10 +2,10 @@
 import { createServerSupabaseClient } from './server'
 import { redirect } from 'next/navigation'
 import { createProjectId } from '../projectState'
+import { resolveEditorModule } from '../editorModules'
 
 export async function openOrCreateProject(formData: FormData) {
-  const requestedModule = formData.get('module')
-  const moduleParam = requestedModule === 'k-map-visualiser' || requestedModule === 'fsm' ? requestedModule : 'board'
+  const moduleParam = resolveEditorModule(formData.get('module'))
   const supabase = await createServerSupabaseClient()
   const {
     data: { user },

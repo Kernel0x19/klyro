@@ -23,15 +23,15 @@ import Image from 'next/image'
 import { signOut } from '@/lib/supabase/auth'
 import { useBoardStore } from '@/stores/useBoardStore'
 import { useProjectSave } from '@/components/editor/ProjectSync'
-import { useFSMStore } from '@/stores/useFSMStore'
 import { toPng } from 'html-to-image'
 import { exportReactFlowToPng } from '@/lib/fsm/fsmExport'
-import { generateASMChart } from '@/lib/fsm/asmGenerator'
+import type { EditorModule } from '@/lib/editorModules'
 
 interface EditorActionsProps {
   avatarUrl: string | null
   name: string
   projectId: string
+  activeModule: EditorModule
 }
 
 const SHORTCUTS = [
@@ -39,7 +39,6 @@ const SHORTCUTS = [
   { key: 'W', desc: 'Wire tool' },
   { key: 'H', desc: 'Pan tool' },
   { key: 'D', desc: 'Delete tool' },
-  { key: 'Ctrl + S', desc: 'Save project' },
   { key: 'Ctrl + Z', desc: 'Undo (last wire)' },
   { key: 'Ctrl + Y', desc: 'Redo' },
   { key: 'Ctrl + Shift + Z', desc: 'Redo (alternative)' },
@@ -53,6 +52,7 @@ export default function EditorActions({
   avatarUrl,
   name,
   projectId,
+  activeModule,
 }: EditorActionsProps) {
   const [exportOpen, setExportOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -64,86 +64,39 @@ export default function EditorActions({
   const profileTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const { resetBoard, togglePower, showGrid, toggleShowGrid, isPowerOn } = useBoardStore()
   const { isDirty, status, save } = useProjectSave()
+  const isBoard = activeModule === 'board'
   const handleSave = useCallback(() => save(), [save])
 
   // ── Ctrl+S shortcut ──────────────────────────────────────────────────────
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+      if (e.key === 'Escape') {
+        setExportOpen(false)
+        setSettingsOpen(false)
+        setProfileOpen(false)
+        setShortcutsOpen(false)
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
         handleSave()
       }
-      if (e.key === ' ') {
-        const activeEl = document.activeElement
-        const isInputFocused =
-          activeEl instanceof HTMLInputElement ||
-          activeEl instanceof HTMLTextAreaElement ||
-          activeEl?.getAttribute('contenteditable') === 'true'
-        if (!isInputFocused) {
-          e.preventDefault()
-          togglePower()
-        }
+      if (isBoard && e.key === ' ' && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        const target = e.target
+        if (target instanceof HTMLElement && target.closest('input, textarea, select, button, a, [contenteditable], [role="button"]')) return
+        e.preventDefault()
+        togglePower()
       }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [handleSave, togglePower])
+  }, [handleSave, isBoard, togglePower])
 
   // ── Export as PNG ───────────────────────────────────────────────────────
   async function handleExportPng() {
     setExportOpen(false)
     const isDark = document.documentElement.getAttribute('data-theme') !== 'light'
 
-    // 1. FSM Export
-    const fsmArea = document.querySelector('#fsm-export-area') as HTMLElement | null
-    if (fsmArea) {
-      const diagramEl = document.getElementById('fsm-diagram-canvas')
-      const asmEl = document.getElementById('fsm-asm-canvas')
-      const fsmState = useFSMStore.getState()
-      try {
-        if (diagramEl && fsmState.viewMode !== 'asm') {
-          const nodes = fsmState.states.map((s) => ({
-            position: { x: s.x, y: s.y },
-            width: 96,
-            height: 96,
-          }))
-          await exportReactFlowToPng(
-            diagramEl,
-            nodes,
-            `klyro-fsm-${projectId || 'diagram'}.png`,
-            isDark
-          )
-          return
-        }
-        if (asmEl) {
-          const { blocks } = generateASMChart(
-            fsmState.states,
-            fsmState.transitions,
-            fsmState.inputs,
-            fsmState.outputs,
-            fsmState.machineType,
-            fsmState.encodings
-          )
-          const nodes = blocks.map((b) => ({
-            position: { x: b.x, y: b.y },
-            width: b.type === 'state' ? 180 : b.type === 'decision' ? 130 : 120,
-            height: b.type === 'state' ? 70 : b.type === 'decision' ? 90 : 60,
-          }))
-          await exportReactFlowToPng(
-            asmEl,
-            nodes,
-            `klyro-asm-${projectId || 'chart'}.png`,
-            isDark
-          )
-          return
-        }
-      } catch (err) {
-        console.error('FSM PNG export failed:', err)
-      }
-      return
-    }
-
-    // 2. K-Map Export
+    // K-map export
     const kmapArea = document.querySelector('#kmap-export-area') as HTMLElement | null
     if (kmapArea) {
       const bgColor = isDark ? '#000000' : '#ffffff'
@@ -162,7 +115,7 @@ export default function EditorActions({
       return
     }
 
-    // 3. Circuit Board Export
+    // Circuit board export
     const boardContainer = (document.querySelector('.canvas-container') ||
       document.querySelector('.react-flow__renderer')) as HTMLElement | null
     if (boardContainer) {
@@ -193,59 +146,39 @@ export default function EditorActions({
   function closeProfile() { profileTimer.current = setTimeout(() => setProfileOpen(false), 100) }
 
   return (
-    <div className="h-full flex items-center justify-center gap-6 py-4">
-      {/* Power / Play toggle */}
-      <button
-        type="button"
-        onClick={togglePower}
-        title={isPowerOn ? 'Power Off (Space)' : 'Power On (Space)'}
-        className="cursor-pointer hover:text-label transition-colors duration-200"
-      >
-        {isPowerOn
-          ? <Pause size={20} className="text-green-400 hover:text-green-300" />
-          : <Play size={20} className="text-neutral-400 hover:text-green-400" />
-        }
-      </button>
+    <div className="flex shrink-0 items-center justify-end gap-3 md:gap-4 xl:gap-6">
+      {isBoard && (
+        <button
+          type="button"
+          onClick={togglePower}
+          title={isPowerOn ? 'Power Off (Space)' : 'Power On (Space)'}
+          className="cursor-pointer hover:text-label transition-colors duration-200"
+        >
+          {isPowerOn
+            ? <Pause size={20} className="text-green-400 hover:text-green-300" />
+            : <Play size={20} className="text-neutral-400 hover:text-green-400" />
+          }
+        </button>
+      )}
 
-      {/* Export dropdown */}
-      <div className="relative">
-        <FolderDown
-          className="cursor-pointer hover:text-label transition-colors duration-500"
-          onMouseEnter={openDropdown}
-          onMouseLeave={closeDropdown}
-        />
-        {exportOpen && (
-          <div
-            className="absolute top-full left-1/2 -translate-x-1/2 pt-2 z-50"
-            onMouseEnter={openDropdown}
-            onMouseLeave={closeDropdown}
-          >
-            <div className="w-44 bg-white dark:bg-[#1a1a1a] border border-neutral-200 dark:border-neutral-700/60 rounded-lg overflow-hidden shadow-lg">
-              <button
-                onClick={handleExportPng}
-                className="w-full px-4 py-2.5 text-left text-sm font-medium text-neutral-800 dark:text-white hover:bg-[#4F6EF7]/10 hover:text-[#4F6EF7] transition-colors duration-150 cursor-pointer"
-              >
+      {activeModule !== 'fsm' && (
+        <div className="relative" onMouseEnter={openDropdown} onMouseLeave={closeDropdown} onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) closeDropdown()
+        }}>
+          <button type="button" aria-expanded={exportOpen} aria-label="Export options"
+            className="block cursor-pointer hover:text-label" onClick={openDropdown}>
+            <FolderDown size={20} />
+          </button>
+          {exportOpen && (
+            <div className="absolute right-0 top-full z-50 pt-2">
+              <button type="button" onClick={handleExportPng}
+                className="w-36 rounded-lg border border-border-theme bg-surface px-4 py-2.5 text-left text-sm font-medium shadow-lg hover:text-label">
                 Export as PNG
               </button>
-              {[
-                { label: 'Export as SVG', disabled: true },
-                { label: 'Export as PDF', disabled: true },
-                { label: 'Export as VHDL', disabled: true },
-                { label: 'Export as Verilog', disabled: true },
-              ].map((item) => (
-                <button
-                  key={item.label}
-                  disabled={item.disabled}
-                  className="w-full px-4 py-2.5 text-left text-sm font-medium text-neutral-400 dark:text-neutral-600 cursor-not-allowed"
-                >
-                  {item.label}
-                  <span className="ml-1 text-[10px] text-neutral-400">(soon)</span>
-                </button>
-              ))}
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* Save with dirty indicator */}
       <div className="relative">
@@ -254,7 +187,7 @@ export default function EditorActions({
           onClick={handleSave}
           disabled={status.state === 'saving'}
           title="Save project (Ctrl+S)"
-          className="flex items-center justify-center cursor-pointer"
+          className="flex items-center justify-center cursor-pointer disabled:opacity-50"
         >
           <Save
             size={20}
@@ -266,25 +199,28 @@ export default function EditorActions({
         )}
       </div>
 
-      {/* Reset board */}
-      <button
-        type="button"
-        onClick={resetBoard}
-        title="Reset Board — clears all ICs, wires, and inputs"
-        className="cursor-pointer hover:text-red-400 text-neutral-400 dark:text-neutral-300 transition-colors duration-200 active:scale-90 flex items-center justify-center"
-      >
-        <RotateCcw size={20} />
-      </button>
+      {isBoard && (
+        <button
+          type="button"
+          onClick={resetBoard}
+          title="Reset Board — clears all ICs, wires, and inputs"
+          className="cursor-pointer hover:text-red-400 text-neutral-400 dark:text-neutral-300 transition-colors duration-200 active:scale-90 flex items-center justify-center"
+        >
+          <RotateCcw size={20} />
+        </button>
+      )}
 
-      <div className="w-0.5 h-10 bg-neutral-600" />
+      <div className="h-8 w-px bg-border-theme" aria-hidden="true" />
 
       {/* Settings dropdown */}
-      <div className="relative">
-        <Settings
-          className="cursor-pointer hover:text-label transition-colors duration-200"
-          onMouseEnter={openSettings}
-          onMouseLeave={closeSettings}
-        />
+      <div className="relative" onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) closeSettings()
+      }}>
+        <button type="button" aria-label="Editor settings" aria-expanded={settingsOpen}
+          className="block cursor-pointer hover:text-label" onClick={openSettings}
+          onMouseEnter={openSettings} onMouseLeave={closeSettings}>
+          <Settings size={22} />
+        </button>
         {settingsOpen && (
           <div
             className="absolute top-full right-0 pt-2 z-50"
@@ -303,21 +239,23 @@ export default function EditorActions({
                 </button>
               </div>
 
-              {/* Show Grid */}
-              <div className="px-4 py-2.5 flex items-center justify-between border-b border-neutral-200 dark:border-neutral-700/60">
-                <span className="flex items-center gap-2 text-sm font-medium text-neutral-800 dark:text-white">
-                  <Grid3X3 size={13} />
-                  Show Grid
-                </span>
-                <button
-                  onClick={toggleShowGrid}
-                  role="switch"
-                  aria-checked={showGrid}
-                  className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${showGrid ? 'bg-[#4F6EF7]' : 'bg-neutral-300 dark:bg-neutral-700'}`}
-                >
-                  <span className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow ring-0 transition-transform duration-200 ${showGrid ? 'translate-x-4' : 'translate-x-0'}`} />
-                </button>
-              </div>
+              {isBoard && (
+                <div className="px-4 py-2.5 flex items-center justify-between border-b border-neutral-200 dark:border-neutral-700/60">
+                  <span className="flex items-center gap-2 text-sm font-medium text-neutral-800 dark:text-white">
+                    <Grid3X3 size={13} />
+                    Show Grid
+                  </span>
+                  <button
+                    onClick={toggleShowGrid}
+                    role="switch"
+                    aria-label="Show board grid"
+                    aria-checked={showGrid}
+                    className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${showGrid ? 'bg-[#4F6EF7]' : 'bg-neutral-300 dark:bg-neutral-700'}`}
+                  >
+                    <span className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow ring-0 transition-transform duration-200 ${showGrid ? 'translate-x-4' : 'translate-x-0'}`} />
+                  </button>
+                </div>
+              )}
 
               {/* Keyboard Shortcuts */}
               <button
@@ -333,8 +271,11 @@ export default function EditorActions({
       </div>
 
       {/* Profile dropdown */}
-      <div className="relative">
-        <div onMouseEnter={openProfile} onMouseLeave={closeProfile} className="cursor-pointer">
+      <div className="relative" onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) closeProfile()
+      }}>
+        <button type="button" aria-label="Profile options" aria-expanded={profileOpen} onClick={openProfile}
+          onMouseEnter={openProfile} onMouseLeave={closeProfile} className="block cursor-pointer">
           {avatarUrl ? (
             <Image
               src={avatarUrl}
@@ -351,7 +292,7 @@ export default function EditorActions({
               </span>
             </div>
           )}
-        </div>
+        </button>
         {profileOpen && (
           <div className="absolute top-full right-0 pt-2 z-50" onMouseEnter={openProfile} onMouseLeave={closeProfile}>
             <div className="w-44 bg-white dark:bg-[#1a1a1a] border border-neutral-200 dark:border-neutral-700/60 rounded-lg overflow-hidden shadow-lg">
@@ -423,7 +364,7 @@ export default function EditorActions({
               </button>
             </div>
             <div className="flex flex-col gap-1.5">
-              {SHORTCUTS.map(({ key, desc }) => (
+              {(isBoard ? [{ key: 'Ctrl + S', desc: 'Save project' }, ...SHORTCUTS] : [{ key: 'Ctrl + S', desc: 'Save project' }]).map(({ key, desc }) => (
                 <div
                   key={key}
                   className="flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800/50"

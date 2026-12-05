@@ -366,7 +366,8 @@ function Canvas() {
         }
       }
 
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedEdge) {
+      if (!isInputFocused && (e.key === 'Delete' || e.key === 'Backspace') && selectedEdge) {
+        e.preventDefault()
         setEdges(edges.filter((ed) => ed.id !== selectedEdge))
         setSelectedEdge(null)
         useToastStore.getState().showToast('Wire deleted')

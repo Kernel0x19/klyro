@@ -8,6 +8,7 @@ import PropertiesPanel from '@/components/editor/PropertiesPanel'
 import BottomPanel from '@/components/editor/BottomPanel'
 import KMapModule from '@/components/kmap/KMapModule'
 import FSMModule from '@/components/fsm/FSMModule'
+import { resolveEditorModule } from '@/lib/editorModules'
 
 interface Props {
   params: Promise<{ projectId: string }>
@@ -15,7 +16,7 @@ interface Props {
 }
 export default async function EditorPage({ params, searchParams }: Props) {
   const { projectId } = await params
-  const { module: activeModule } = await searchParams
+  const activeModule = resolveEditorModule((await searchParams).module)
   const isKMap = activeModule === 'k-map-visualiser'
   const isFSM = activeModule === 'fsm'
 

@@ -1,19 +1,11 @@
 'use client'
-import React, { useState, useEffect } from 'react'
+import { useState, useEffect } from 'react'
+import { EDITOR_MODULES, resolveEditorModule, type EditorModule } from '@/lib/editorModules'
 import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import ModuleTransitionOverlay from './ModuleTransitionOverlay'
 
-const Modules = ['Board', 'K-Map Visualiser', 'FSM']
-
-function toParam(module: string) {
-  return module.toLowerCase().replace(/\s+/g, '-')
-}
-function fromParam(param: string) {
-  return Modules.find((m) => toParam(m) === param) ?? 'Board'
-}
-
 interface ModuleSelectionProps {
-  initialModule?: string | undefined
+  initialModule?: EditorModule | undefined
 }
 
 export default function ModuleSelection({ initialModule }: ModuleSelectionProps = {}) {
@@ -23,14 +15,14 @@ export default function ModuleSelection({ initialModule }: ModuleSelectionProps 
 
   // Derive initial/active module immediately from searchParams or SSR prop
   const urlParam = searchParams?.get('module') ?? initialModule ?? 'board'
-  const resolvedActive = fromParam(urlParam)
+  const resolvedActive = resolveEditorModule(urlParam)
 
   // Optional optimistic override while a user click is in-flight
-  const [optimistic, setOptimistic] = useState<string | null>(null)
+  const [optimistic, setOptimistic] = useState<EditorModule | null>(null)
   const active = optimistic ?? resolvedActive
 
   /** The param string of the module currently being navigated to, null when settled */
-  const [pendingModule, setPendingModule] = useState<string | null>(null)
+  const [pendingModule, setPendingModule] = useState<EditorModule | null>(null)
 
   // When searchParams settle, clear the pending state and optimistic override
   useEffect(() => {
@@ -41,15 +33,14 @@ export default function ModuleSelection({ initialModule }: ModuleSelectionProps 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
-  function handleSelect(module: string) {
+  function handleSelect(module: EditorModule) {
     if (module === active) return // already on this module
     setOptimistic(module)
 
-    const param = toParam(module)
     // Show loading overlay immediately
-    setPendingModule(param)
+    setPendingModule(module)
 
-    const target = param === 'board' ? pathname : `${pathname}?module=${param}`
+    const target = module === 'board' ? pathname : `${pathname}?module=${module}`
     router.push(target, { scroll: false })
   }
 
@@ -61,29 +52,19 @@ export default function ModuleSelection({ initialModule }: ModuleSelectionProps 
         onSettled={() => setPendingModule(null)}
       />
 
-      <div className="h-full flex items-center justify-center gap-10 py-4">
-        {Modules.map((link) => (
-          <React.Fragment key={link}>
-            <span
-              onClick={() => handleSelect(link)}
-              className="text-xl font-semibold cursor-pointer pb-0.5"
-              style={{
-                color: active === link ? '#4F6EF7' : '',
-                borderBottom: `1px solid ${active === link ? '#4F6EF7' : 'transparent'}`,
-                transition: 'border-color 400ms, color 200ms',
-              }}
-              onMouseEnter={(e) => {
-                if (active !== link)
-                  e.currentTarget.style.borderBottomColor = '#4F6EF7'
-              }}
-              onMouseLeave={(e) => {
-                if (active !== link)
-                  e.currentTarget.style.borderBottomColor = 'transparent'
-              }}
-            >
-              {link}
-            </span>
-          </React.Fragment>
+      <div role="group" aria-label="Editor module" className="flex shrink-0 items-center justify-center gap-4 md:gap-6 xl:gap-10">
+        {EDITOR_MODULES.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            aria-current={active === id ? 'page' : undefined}
+            onClick={() => handleSelect(id)}
+            className={`whitespace-nowrap border-b pb-0.5 text-sm font-semibold transition-colors hover:border-label focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-label xl:text-xl ${
+              active === id ? 'border-label text-label' : 'border-transparent'
+            }`}
+          >
+            {label}
+          </button>
         ))}
       </div>
     </>
