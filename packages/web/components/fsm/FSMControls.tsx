@@ -1,4 +1,5 @@
 'use client'
+import { useToastStore } from '@/stores/useToastStore'
 import React, { useState } from 'react'
 import { useFSMStore } from '@/stores/useFSMStore'
 import { FSM_PRESETS } from '@/lib/fsm/fsmPresets'
@@ -95,7 +96,11 @@ export default function FSMControls({ projectId }: FSMControlsProps) {
 
   function handleCreateInput() {
     if (newInpName.trim()) {
-      addInput(newInpName)
+      const error = addInput(newInpName)
+      if (error) {
+        useToastStore.getState().showToast(error)
+        return
+      }
       setNewInpName('')
       setShowAddInp(false)
     }

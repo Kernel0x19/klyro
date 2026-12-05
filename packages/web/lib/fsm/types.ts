@@ -18,6 +18,17 @@ export interface FSMTransition {
   mealyOutputs: Record<string, 0 | 1>
 }
 
+export interface SavedFSMState {
+  states: FSMState[]
+  transitions: FSMTransition[]
+  inputs: string[]
+  outputs: string[]
+  machineType: MachineType
+  encoding: StateEncoding
+  inputValues: Record<string, 0 | 1>
+  viewMode: 'diagram' | 'asm' | 'split'
+}
+
 export interface StateEncodingMap {
   [stateId: string]: string // e.g. "00", "01", "10", "11"
 }

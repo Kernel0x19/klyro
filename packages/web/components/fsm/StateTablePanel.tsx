@@ -1,5 +1,6 @@
 'use client'
 import React, { useState } from 'react'
+import { MAX_FSM_EQUATION_VARIABLES, MAX_FSM_TABLE_ROWS } from '@/lib/fsm/stateTableGenerator'
 import { useFSMStore } from '@/stores/useFSMStore'
 import {
   exportStateTableToCSV,
@@ -20,6 +21,8 @@ export default function StateTablePanel() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
 
   const tableRows = useFSMStore((s) => s.tableRows)
+  const stateCount = useFSMStore((s) => s.states.length)
+  const numBits = useFSMStore((s) => s.numBits)
   const equations = useFSMStore((s) => s.equations)
   const inputs = useFSMStore((s) => s.inputs)
   const outputs = useFSMStore((s) => s.outputs)
@@ -168,7 +171,7 @@ export default function StateTablePanel() {
                 ) : (
                   <tr>
                     <td colSpan={4 + inputs.length + outputs.length} className="px-4 py-3 text-center text-neutral-500 italic">
-                      No states or transitions defined.
+                      {stateCount ? `The table exceeds ${MAX_FSM_TABLE_ROWS} rows. Reduce the number of states or inputs.` : 'Add a state to generate its transition table.'}
                     </td>
                   </tr>
                 )}
@@ -214,7 +217,9 @@ export default function StateTablePanel() {
               </div>
             ) : (
               <span className="text-xs text-neutral-500 italic">
-                Add states and transitions to compute equations.
+                {numBits + inputs.length > MAX_FSM_EQUATION_VARIABLES
+                  ? `Minimization supports up to ${MAX_FSM_EQUATION_VARIABLES} state bits and inputs combined.`
+                  : 'Add states and transitions to compute equations.'}
               </span>
             )}
           </div>

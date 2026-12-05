@@ -48,15 +48,16 @@ export function exportStateTableToCSV(
     ...outputNames,
   ]
 
-  const lines = [headers.join(',')]
+  const quote = (value: string) => `"${value.replaceAll('"', '""')}"`
+  const lines = [headers.map(quote).join(',')]
 
   rows.forEach((r) => {
     const cols = [
-      `"${r.presentStateName}"`,
-      `"${r.presentStateCode}"`,
+      quote(r.presentStateName),
+      quote(r.presentStateCode),
       ...inputNames.map((inp) => String(r.inputs[inp] ?? 0)),
-      `"${r.nextStateName}"`,
-      `"${r.nextStateCode}"`,
+      quote(r.nextStateName),
+      quote(r.nextStateCode),
       ...outputNames.map((out) => String(r.outputs[out] ?? 0)),
     ]
     lines.push(cols.join(','))

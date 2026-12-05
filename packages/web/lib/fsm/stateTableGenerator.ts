@@ -21,55 +21,15 @@ import { computeStateEncodings } from './stateEncoder'
 import { findPrimeImplicants } from '../kmap/quineMcCluskey'
 import { selectMinimalCover } from '../kmap/petrick'
 import { toSOP } from '../kmap/expressionBuilder'
+import { getTransitionChoices, matchFSMCondition, parseFSMCondition } from './conditions'
 
-/** Maximum number of variables for which full don't-care minterm expansion is computed (10 vars = 1024 cells) */
-const MAX_VARS_FOR_DONT_CARE_EXPANSION = 10
+export const MAX_FSM_INPUTS = 8
+export const MAX_FSM_EQUATION_VARIABLES = 7
+export const MAX_FSM_TABLE_ROWS = 4096
 
-/**
- * Checks whether a given input variable assignment satisfies a transition condition string.
- *
- * Supported formats:
- * - Empty string, `"1"`, `"always"`, or `"true"` -> unconditionally satisfied
- * - Explicit equality: `"X=1"`, `"X=0"`, `"m=1"`, `"m=0"`
- * - Negation operators: `"!X"`, `"~X"` (evaluates to true when X is 0)
- * - Positive assertion: `"X"` (evaluates to true when X is 1)
- * - Conjunctions: Comma- or ampersand-separated clauses like `"X=1, Y=0"` or `"X & !Y"`
- *
- * @param condition Transition condition expression
- * @param inputs Current binary assignment of input variables
- * @returns `true` if all clauses match the input state; `false` otherwise
- */
-export function evaluateCondition(
-  condition: string,
-  inputs: Record<string, 0 | 1>
-): boolean {
-  const trimmed = condition.trim()
-  if (!trimmed || trimmed === '1' || trimmed.toLowerCase() === 'always' || trimmed.toLowerCase() === 'true') {
-    return true
-  }
-
-  // Split on commas or ampersands
-  const clauses = trimmed.split(/[,&]+/).map((c) => c.trim()).filter(Boolean)
-
-  for (const clause of clauses) {
-    if (clause.includes('=')) {
-      const [varName, valStr] = clause.split('=').map((s) => s.trim())
-      if (!varName || valStr === undefined) continue
-      const expected = valStr === '1' ? 1 : 0
-      const actual = inputs[varName] ?? 0
-      if (actual !== expected) return false
-    } else if (clause.startsWith('!') || clause.startsWith('~')) {
-      const varName = clause.slice(1).trim()
-      const actual = inputs[varName] ?? 0
-      if (actual !== 0) return false
-    } else {
-      const varName = clause.trim()
-      const actual = inputs[varName] ?? 0
-      if (actual !== 1) return false
-    }
-  }
-
-  return true
+export function evaluateCondition(condition: string, inputs: Record<string, 0 | 1>): boolean {
+  const parsed = parseFSMCondition(condition, Object.keys(inputs))
+  return parsed !== null && matchFSMCondition(parsed, inputs)
 }
 
 /**
@@ -84,6 +44,7 @@ export function generateInputCombinations(
 ): Record<string, 0 | 1>[] {
   if (inputNames.length === 0) return [{}]
 
+  if (inputNames.length > MAX_FSM_INPUTS) return []
   const total = 1 << inputNames.length
   const combinations: Record<string, 0 | 1>[] = []
 
@@ -134,18 +95,20 @@ export function generateStateTable(
     return { rows, numBits: 0, encodings }
   }
 
+  if (states.length * 2 ** inputNames.length > MAX_FSM_TABLE_ROWS) {
+    return { rows, numBits, encodings }
+  }
   const combinations = generateInputCombinations(inputNames)
+  const statesById = new Map(states.map((state) => [state.id, state]))
 
   for (const state of states) {
+    const choices = getTransitionChoices(
+      transitions.filter((transition) => transition.fromState === state.id && statesById.has(transition.toState)),
+      inputNames,
+    )
     for (const combo of combinations) {
-      // Find matching transition
-      const matching = transitions.find(
-        (t) => t.fromState === state.id && evaluateCondition(t.condition, combo)
-      )
-
-      const nextState = matching
-        ? states.find((s) => s.id === matching.toState) ?? state
-        : state
+      const matching = choices.find(({ condition }) => matchFSMCondition(condition, combo))?.transition
+      const nextState = matching ? statesById.get(matching.toState) ?? state : state
 
       // Determine outputs
       const outputs: Record<string, 0 | 1> = {}
@@ -205,6 +168,7 @@ export function deriveFSMEquations(
   }
   const allVarNames = [...stateVarNames, ...inputNames]
   const totalVars = allVarNames.length
+  if (totalVars > MAX_FSM_EQUATION_VARIABLES) return []
 
   /**
    * Helper: Computes the exact binary minterm number for a given row.
@@ -228,14 +192,9 @@ export function deriveFSMEquations(
   rows.forEach((row) => validMinterms.add(getRowMinterm(row)))
 
   const dontCares: number[] = []
-  // Only compute full don't-cares when totalVars is reasonable (<= 10 vars = 1024 cells)
-  if (totalVars <= MAX_VARS_FOR_DONT_CARE_EXPANSION) {
-    const totalPossible = 1 << totalVars
-    for (let m = 0; m < totalPossible; m++) {
-      if (!validMinterms.has(m)) {
-        dontCares.push(m)
-      }
-    }
+  const totalPossible = 1 << totalVars
+  for (let minterm = 0; minterm < totalPossible; minterm++) {
+    if (!validMinterms.has(minterm)) dontCares.push(minterm)
   }
 
   const equations: NextStateEquation[] = []
@@ -256,8 +215,7 @@ export function deriveFSMEquations(
     if (minterms.length === 0) {
       equations.push({ variable: bitVarName, sop: '0' })
     } else if (
-      totalVars <= MAX_VARS_FOR_DONT_CARE_EXPANSION &&
-      minterms.length + dontCares.length === (1 << totalVars)
+      minterms.length + dontCares.length === totalPossible
     ) {
       equations.push({ variable: bitVarName, sop: '1' })
     } else {
@@ -280,8 +238,7 @@ export function deriveFSMEquations(
     if (minterms.length === 0) {
       equations.push({ variable: outName, sop: '0' })
     } else if (
-      totalVars <= MAX_VARS_FOR_DONT_CARE_EXPANSION &&
-      minterms.length + dontCares.length === (1 << totalVars)
+      minterms.length + dontCares.length === totalPossible
     ) {
       equations.push({ variable: outName, sop: '1' })
     } else {

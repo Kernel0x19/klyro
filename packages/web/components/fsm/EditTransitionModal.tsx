@@ -1,4 +1,5 @@
 'use client'
+import { parseFSMCondition } from '@/lib/fsm/conditions'
 import React, { useState, useEffect } from 'react'
 import { useFSMStore } from '@/stores/useFSMStore'
 import { X, Trash2 } from 'lucide-react'
@@ -22,11 +23,13 @@ export default function EditTransitionModal({ transitionId, onClose }: EditTrans
   const toState = states.find((s) => s.id === transition?.toState)
 
   const [condition, setCondition] = useState('')
+  const [conditionError, setConditionError] = useState(false)
   const [mealyOutputs, setMealyOutputs] = useState<Record<string, 0 | 1>>({})
 
   useEffect(() => {
     if (transition) {
       setCondition(transition.condition)
+      setConditionError(false)
       setMealyOutputs({ ...transition.mealyOutputs })
     }
   }, [transition])
@@ -35,6 +38,10 @@ export default function EditTransitionModal({ transitionId, onClose }: EditTrans
 
   function handleSave() {
     if (!transitionId) return
+    if (!parseFSMCondition(condition, inputs)) {
+      setConditionError(true)
+      return
+    }
     updateTransition(transitionId, {
       condition: condition.trim() || '1',
       mealyOutputs,
@@ -78,6 +85,7 @@ export default function EditTransitionModal({ transitionId, onClose }: EditTrans
               placeholder="e.g. X=1"
               className="w-full h-8 px-2.5 text-xs bg-bg border border-border-theme rounded focus:border-[#4F6EF7] outline-none text-text-primary"
             />
+            {conditionError && <p role="alert" className="mt-1 text-xs text-red-400">Use defined inputs and conditions such as X=1, !X, or X &amp; !Y.</p>}
             {/* Quick condition chips for active inputs */}
             {inputs.length > 0 && (
               <div className="flex flex-wrap gap-1 mt-2">

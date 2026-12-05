@@ -13,6 +13,7 @@
 import { create } from 'zustand'
 import type {
   FSMState,
+  SavedFSMState,
   FSMTransition,
   MachineType,
   NextStateEquation,
@@ -21,9 +22,10 @@ import type {
 } from '@/lib/fsm/types'
 import {
   deriveFSMEquations,
-  evaluateCondition,
+  MAX_FSM_INPUTS,
   generateStateTable,
 } from '@/lib/fsm/stateTableGenerator'
+import { getTransitionChoices, matchFSMCondition, parseFSMCondition } from '@/lib/fsm/conditions'
 import { FSM_PRESETS } from '@/lib/fsm/fsmPresets'
 import { applySymmetricalLayout } from '@/lib/fsm/fsmLayout'
 
@@ -60,7 +62,7 @@ interface FSMStoreState {
 
   setMachineType: (type: MachineType) => void
   setEncoding: (encoding: StateEncoding) => void
-  addInput: (name: string) => void
+  addInput: (name: string) => string | null
   removeInput: (name: string) => void
   addOutput: (name: string) => void
   removeOutput: (name: string) => void
@@ -72,6 +74,7 @@ interface FSMStoreState {
   loadPreset: (presetId: string) => void
   arrangeSymmetrical: () => void
   reset: () => void
+  loadSnapshot: (snapshot: SavedFSMState) => void
 }
 
 function recomputeAll(
@@ -179,7 +182,8 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
 
   addTransition: (fromState, toState, condition = '1', mealyOutputs = {}) => {
     const { states, transitions, inputs, outputs, machineType, encoding } = get()
-    const id = `t${Date.now()}`
+    if (!parseFSMCondition(condition, inputs) || !states.some((state) => state.id === fromState) || !states.some((state) => state.id === toState)) return
+    const id = `t${Date.now()}-${transitions.length}`
     const newTransition: FSMTransition = {
       id,
       fromState,
@@ -196,6 +200,7 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
 
   updateTransition: (id, updates) => {
     const { states, transitions, inputs, outputs, machineType, encoding } = get()
+    if (updates.condition !== undefined && !parseFSMCondition(updates.condition, inputs)) return
     const newTransitions = transitions.map((t) => (t.id === id ? { ...t, ...updates } : t))
     set({
       transitions: newTransitions,
@@ -230,9 +235,10 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
 
   addInput: (name) => {
     const upper = name.trim().toUpperCase()
-    if (!upper) return
+    if (!/^[A-Z][A-Z0-9_]*$/.test(upper) || /^(TRUE|FALSE|ALWAYS)$/.test(upper)) return 'Enter a valid input name.'
     const { states, transitions, inputs, outputs, machineType, encoding, inputValues } = get()
-    if (inputs.includes(upper)) return
+    if (inputs.some((input) => input.toUpperCase() === upper)) return 'That input already exists.'
+    if (inputs.length >= MAX_FSM_INPUTS) return `Use up to ${MAX_FSM_INPUTS} FSM inputs.`
     const newInputs = [...inputs, upper]
     const newInputValues = { ...inputValues, [upper]: 0 as 0 | 1 }
     set({
@@ -240,6 +246,7 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
       inputValues: newInputValues,
       ...recomputeAll(states, transitions, newInputs, outputs, machineType, encoding),
     })
+    return null
   },
 
   removeInput: (name) => {
@@ -281,15 +288,16 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
   },
 
   stepClock: () => {
-    const { states, transitions, activeStateId, inputValues } = get()
+    const { states, transitions, activeStateId, inputValues, inputs } = get()
     if (!activeStateId) return
 
     const currentState = states.find((s) => s.id === activeStateId)
     if (!currentState) return
 
     // Find first transition matching inputValues
-    const outgoing = transitions.filter((t) => t.fromState === activeStateId)
-    const matching = outgoing.find((t) => evaluateCondition(t.condition, inputValues))
+    const outgoing = transitions.filter((t) => t.fromState === activeStateId && states.some((state) => state.id === t.toState))
+    const matching = getTransitionChoices(outgoing, inputs)
+      .find(({ condition }) => matchFSMCondition(condition, inputValues))?.transition
 
     if (matching) {
       set({ activeStateId: matching.toState })
@@ -349,6 +357,15 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
     })
   },
 
+  loadSnapshot: (snapshot) => {
+    const { states, transitions, inputs, outputs, machineType, encoding } = snapshot
+    set({
+      ...snapshot,
+      activeStateId: (states.find((state) => state.isInitial) ?? states[0])?.id ?? null,
+      ...recomputeAll(states, transitions, inputs, outputs, machineType, encoding),
+    })
+  },
+
   reset: () => {
     set({
       states: [],
@@ -356,6 +373,10 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
       inputs: ['X'],
       outputs: ['Z'],
       activeStateId: null,
+      inputValues: { X: 0 },
+      machineType: 'mealy',
+      encoding: 'binary',
+      viewMode: 'diagram',
       tableRows: [],
       equations: [],
       encodings: {},
