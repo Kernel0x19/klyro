@@ -80,136 +80,80 @@ function getAccountDeletedEmailHtml(): string {
 </html>`
 }
 
+async function removeAvatars(admin: NonNullable<ReturnType<typeof createAdminClient>>, userId: string) {
+  const { data: buckets, error } = await admin.storage.listBuckets()
+  if (error) throw error
+  if (!buckets?.some((bucket) => bucket.name === 'avatars')) return
+
+  const avatars = admin.storage.from('avatars')
+  const pageSize = 100
+  const paths: string[] = []
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error: listError } = await avatars.list(userId, { limit: pageSize, offset, sortBy: { column: 'name', order: 'asc' } })
+    if (listError) throw listError
+    for (const file of data ?? []) paths.push(`${userId}/${file.name}`)
+    if (!data || data.length < pageSize) break
+  }
+  for (let offset = 0; offset < paths.length; offset += pageSize) {
+    const { error: removeError } = await avatars.remove(paths.slice(offset, offset + pageSize))
+    if (removeError) throw removeError
+  }
+}
+
+async function sendDeletionConfirmation(email: string | undefined) {
+  if (!email || !process.env.RESEND_API_KEY) return
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: process.env.RESEND_FROM_EMAIL || 'Klyro <onboarding@resend.dev>',
+        to: [email],
+        subject: 'Security Alert: Your Klyro account was deleted',
+        html: getAccountDeletedEmailHtml(),
+      }),
+    })
+    if (!response.ok) console.warn('Account deletion email failed:', response.status)
+  } catch (error) {
+    console.warn('Account deletion email failed:', error)
+  }
+}
+
 export async function POST() {
   try {
     const supabase = await createServerSupabaseClient()
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError || !user) return NextResponse.json({ error: 'Sign in to delete your account.' }, { status: 401 })
 
-    if (authError || !user) {
-      return NextResponse.json(
-        { error: 'Unauthorized. You must be signed in to perform this action.' },
-        { status: 401 }
-      )
-    }
-
-    const userId = user.id
-    const userEmail = user.email
-
-    // 1. Dispatch confirmation email notification before account destruction
-    if (userEmail && process.env.RESEND_API_KEY) {
-      try {
-        await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            from: process.env.RESEND_FROM_EMAIL || 'Klyro <onboarding@resend.dev>',
-            to: [userEmail],
-            subject: 'Security Alert: Your Klyro account was deleted',
-            html: getAccountDeletedEmailHtml(),
-          }),
-        })
-      } catch (emailErr) {
-        console.warn('Could not send account deletion confirmation email:', emailErr)
-      }
-    }
-
-    // 2. Delete user circuits from database
-    const { error: circuitsError } = await supabase
-      .from('circuits')
-      .delete()
-      .eq('user_id', userId)
-
-    if (circuitsError) {
-      console.error('Error deleting user circuits:', circuitsError)
-    }
-
-    // 3. Delete user profile record
-    const { error: profileError } = await supabase
-      .from('profiles')
-      .delete()
-      .eq('id', userId)
-
-    if (profileError) {
-      console.error('Error deleting user profile:', profileError)
-    }
-
-    // 4. Delete user avatar file from storage if present
-    const avatarUrl = user.user_metadata?.avatar_url
-    if (avatarUrl && typeof avatarUrl === 'string') {
-      try {
-        const urlParts = avatarUrl.split('/avatars/')
-        const filePath = urlParts[1]
-        if (filePath) {
-          await supabase.storage.from('avatars').remove([filePath])
-        }
-      } catch (err) {
-        console.warn('Could not remove avatar from storage:', err)
-      }
-    }
-
-    // 5. Delete user account from Supabase Auth
-    let authDeleted = false
-    let authErrorMessage = ''
-
-    // Method A: Admin Client using SUPABASE_SERVICE_ROLE_KEY
     const admin = createAdminClient()
-    if (admin) {
-      const { error: deleteAuthError } = await admin.auth.admin.deleteUser(userId)
-      if (!deleteAuthError) {
-        authDeleted = true
-      } else {
-        console.error('Error deleting user via admin auth:', deleteAuthError)
-        authErrorMessage = deleteAuthError.message
-      }
-    }
-
-    // Method B: Fallback to Postgres RPC if admin key is not available
-    if (!authDeleted) {
-      try {
-        const { error: rpcError } = await supabase.rpc('delete_user')
-        if (!rpcError) {
-          authDeleted = true
-        } else {
-          console.warn('RPC delete_user fallback failed or not defined:', rpcError)
-          authErrorMessage = rpcError.message || rpcError.details || 'RPC delete_user call failed'
-        }
-      } catch (rpcErr: unknown) {
-        console.warn('RPC delete_user call exception:', rpcErr)
-        if (rpcErr instanceof Error) {
-          authErrorMessage = rpcErr.message
-        }
-      }
-    }
-
-    if (!authDeleted) {
-      return NextResponse.json(
-        {
-          error:
-            authErrorMessage ||
-            'Could not delete user from auth database. Please ensure SUPABASE_SERVICE_ROLE_KEY is set in your .env.local, or create the delete_user() Postgres RPC in your Supabase dashboard.',
-        },
-        { status: 500 }
-      )
-    }
-
-    // 6. Sign out the user session
-    await supabase.auth.signOut()
-
-    return NextResponse.json({
-      success: true,
-      message: 'Account successfully deleted.',
+    if (!admin) return NextResponse.json({ error: 'Account deletion is unavailable. Please contact support.' }, { status: 503 })
+    const { data: ready, error: preflightError } = await admin.rpc('klyro_delete_account', {
+      target_user_id: user.id, check_only: true,
     })
-  } catch (err) {
-    console.error('Unexpected error deleting account:', err)
-    return NextResponse.json(
-      { error: 'Internal server error while deleting account.' },
-      { status: 500 }
-    )
+    if (preflightError || !ready) {
+      console.error('Account deletion preflight failed:', preflightError)
+      return NextResponse.json({ error: 'Account deletion is unavailable. Please contact support.' }, { status: 503 })
+    }
+
+    await removeAvatars(admin, user.id)
+    const { data: deleted, error } = await admin.rpc('klyro_delete_account', { target_user_id: user.id })
+    if (error || !deleted) {
+      console.error('Account deletion transaction failed:', error)
+      return NextResponse.json({ error: 'Could not delete your account. Please try again.' }, { status: 500 })
+    }
+
+    try {
+      await supabase.auth.signOut({ scope: 'local' })
+    } catch (error) {
+      console.warn('Could not clear the account session:', error)
+    }
+    await sendDeletionConfirmation(user.email)
+    return NextResponse.json({ success: true, message: 'Account successfully deleted.' })
+  } catch (error) {
+    console.error('Account deletion failed:', error)
+    return NextResponse.json({ error: 'Could not delete your account. Please try again.' }, { status: 500 })
   }
 }

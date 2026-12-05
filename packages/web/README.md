@@ -122,9 +122,12 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 
-# Server-side Supabase credentials (can match anon key or service role)
+# Server-side Supabase credentials (use the same anon key)
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_ANON_KEY=your-anon-key
+
+# Required for server-side account deletion
+SUPABASE_SERVICE_ROLE_KEY=your-server-only-service-role-key
 ```
 
 ### Database Schema (SQL)
@@ -169,6 +172,10 @@ create policy "Users can delete their own circuits"
 create index if not exists idx_circuits_user_id on public.circuits(user_id);
 create index if not exists idx_circuits_project_id on public.circuits(project_id);
 ```
+
+### Account deletion
+
+After setting up the schema above, apply the [account deletion migration](../../supabase/migrations/20261205000100_delete_account_transaction.sql) to your Supabase database. The account deletion route uses the server-only service role to remove the user's avatar files and then delete the account, projects, and profile in one database transaction.
 
 ### Auth Configuration
 1. In the Supabase Dashboard, go to **Authentication -> URL Configuration**.
