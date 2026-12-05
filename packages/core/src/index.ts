@@ -9,6 +9,7 @@ export * from './contracts/Component'
 // Engine
 export * from './engine/EventScheduler'
 export * from './engine/NetlistCompiler'
+export * from './engine/groupConnectedPins'
 
 // Registry
 export { componentRegistry } from './components/registry/ComponentRegistry'

@@ -1,6 +1,7 @@
 import type { Edge } from '@xyflow/react'
 import { getNetColor } from '@/components/editor/canvas/SignalEdge'
 import { IC_LIBRARY } from '@/lib/icLibrary'
+import { parseSOP, type SOPLiteral } from './parseSOP'
 
 function findIC(partNumber: string) {
   for (const cat of IC_LIBRARY) {
@@ -27,17 +28,6 @@ interface Endpoint {
   handleId: string
 }
 
-interface ParsedLiteral {
-  varName: string
-  inverted: boolean
-  varIndex: number
-}
-
-interface ParsedTerm {
-  raw: string
-  literals: ParsedLiteral[]
-}
-
 let edgeCounter = 0
 function createEdge(source: Endpoint, target: Endpoint): Edge {
   edgeCounter++
@@ -54,44 +44,6 @@ function createEdge(source: Endpoint, target: Endpoint): Edge {
       signalState: 'unconnected',
     },
   }
-}
-
-/**
- * Parses a minimal SOP expression like "A'B + BC'D" into structured terms and literals.
- */
-function parseSOP(sop: string, varNames: string[]): ParsedTerm[] {
-  const clean = sop.trim()
-  if (!clean || clean === '0' || clean === '1') return []
-
-  const termStrings = clean.split(/\s*\+\s*/)
-  const result: ParsedTerm[] = []
-
-  for (const rawTerm of termStrings) {
-    if (!rawTerm) continue
-    const literals: ParsedLiteral[] = []
-    const regex = /([A-Za-z]+)('?)/g
-    let match: RegExpExecArray | null
-
-    while ((match = regex.exec(rawTerm)) !== null) {
-      const varName = match[1] ?? ''
-      const inverted = match[2] === "'"
-      let varIndex = varNames.indexOf(varName)
-      if (varIndex === -1) {
-        varIndex = varName.toUpperCase().charCodeAt(0) - 65
-      }
-      literals.push({
-        varName,
-        inverted,
-        varIndex: Math.max(0, varIndex),
-      })
-    }
-
-    if (literals.length > 0) {
-      result.push({ raw: rawTerm, literals })
-    }
-  }
-
-  return result
 }
 
 // ── Pin definitions for DIP14 logic chips ───────────────────────────────────
@@ -148,10 +100,12 @@ export function synthesizeCircuitFromSOP(
   const slots: SynthesizedSlot[] = []
   edgeCounter = 0
 
-  const clean = sop.trim()
+  const parsed = parseSOP(sop, varNames)
+  if (!parsed.terms) return { success: false, error: parsed.error, slots, edges }
+  const terms = parsed.terms.map((literals) => ({ literals }))
 
   // Constant 0: Connect ground to output pin-0
-  if (clean === '0' || !clean) {
+  if (terms.length === 0) {
     edges.push(
       createEdge(
         { nodeId: 'main-input-clock-panel', handleId: 'input-gnd' },
@@ -162,7 +116,7 @@ export function synthesizeCircuitFromSOP(
   }
 
   // Constant 1: Connect VCC to output pin-0
-  if (clean === '1') {
+  if (terms[0]?.literals.length === 0) {
     edges.push(
       createEdge(
         { nodeId: 'main-output-panel', handleId: 'pin-VCC' },
@@ -172,14 +126,8 @@ export function synthesizeCircuitFromSOP(
     return { success: true, slots, edges }
   }
 
-  const terms = parseSOP(clean, varNames)
-  if (terms.length === 0) {
-    return {
-      success: false,
-      error: 'Unable to parse SOP expression for circuit synthesis.',
-      slots: [],
-      edges: [],
-    }
+  if (varNames.length > 5) {
+    return { success: false, error: 'Board synthesis supports at most five variables.', slots, edges }
   }
 
   let nextSlotIndex = 1
@@ -247,7 +195,7 @@ export function synthesizeCircuitFromSOP(
   }
 
   // Helper to get signal source endpoint for a literal
-  const getLiteralEndpoint = (lit: ParsedLiteral): Endpoint => {
+  const getLiteralEndpoint = (lit: SOPLiteral): Endpoint => {
     if (lit.inverted) {
       return invertedEndpoints.get(lit.varIndex)!
     }
@@ -339,8 +287,9 @@ export function synthesizeCircuitFromSOP(
       if (!chip) {
         // Fallback: cascade two 2-input AND gates if 74LS11 slot is unavailable
         const chipA = getOrAllocate74LS08()
+        const g1 = chipA?.gates[chipA.used++]
         const chipB = getOrAllocate74LS08()
-        if (!chipA || !chipB) {
+        if (!chipA || !g1 || !chipB) {
           return {
             success: false,
             error: 'Not enough IC slots available for 3-input AND gates.',
@@ -348,7 +297,6 @@ export function synthesizeCircuitFromSOP(
             edges: [],
           }
         }
-        const g1 = chipA.gates[chipA.used++]!
         const g2 = chipB.gates[chipB.used++]!
 
         const in1 = getLiteralEndpoint(lits[0]!)

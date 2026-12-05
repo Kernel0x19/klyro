@@ -135,6 +135,19 @@ describe('NetlistCompiler', () => {
 
     // Floating inputs should be detected
     expect(netlist.warnings.some((w) => w.type === 'floating-input')).toBe(true)
+
+    const sharedInput = { componentId: 'u1', pinNumber: 1 }
+    const splitWires: Circuit['wires'] = circuit.components.map(({ id }) => ({
+      id: `${id}-wire`,
+      segments: [],
+      sourcePin: { componentId: id, pinNumber: 3 },
+      targetPins: [sharedInput],
+      signalHistory: [],
+    }))
+    const compiled = compiler.compile({ ...circuit, wires: splitWires })
+    expect(compiled.nodes).toHaveLength(1)
+    expect(compiled.errors[0]?.type).toBe('short-circuit')
+
   })
 })
 

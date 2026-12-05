@@ -20,10 +20,11 @@ export function useUndoRedo() {
       const ctrl = e.ctrlKey || e.metaKey
       if (!ctrl) return
 
-      if (e.key === 'z' && !e.shiftKey) {
+      const key = e.key.toLowerCase()
+      if (key === 'z' && !e.shiftKey) {
         e.preventDefault()
         useEditorEdgesStore.temporal.getState().undo()
-      } else if (e.key === 'y' || (e.key === 'z' && e.shiftKey)) {
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
         e.preventDefault()
         useEditorEdgesStore.temporal.getState().redo()
       }

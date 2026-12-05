@@ -47,8 +47,7 @@ Open Klyro in a desktop or laptop browser and select **Open Board** or **Open K-
 
 ## Run locally
 
-You’ll need Node.js 20 or later, pnpm 9 (the workspace pins `9.0.0`), and a
-Supabase project.
+You’ll need Node.js 20 or later, pnpm `9.15.9`, and a Supabase project.
 
 ### Install dependencies
 

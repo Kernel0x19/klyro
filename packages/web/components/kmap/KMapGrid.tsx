@@ -1,126 +1,71 @@
 'use client'
+import type { CSSProperties } from 'react'
 import { useKMapStore } from '@/stores/useKMapStore'
-import { getGrayOrder, getMintermAt } from '@/lib/kmap/kMapLayout'
+import { getGrayOrder, getGridConfig, getMintermAt, getMintermAt5 } from '@/lib/kmap/kMapLayout'
 import KMapCell from './KMapCell'
 import GroupOverlay from './GroupOverlay'
-import KMapGrid5 from './KMapGrid5'
 
-// Header dimensions — must match GroupOverlay constants
-const HEADER_W = 64
-const HEADER_H = 48
-const CELL_W = 88
-const CELL_H = 88
+function MapTable({ half }: { half?: 0 | 1 }) {
+  const { variables, variableNames, cellValues, groups } = useKMapStore()
+  const { rowBits, colBits, numRows, numCols } = getGridConfig(variables)
+  const rowLabel = variableNames.slice(0, rowBits).join(' ')
+  const colLabel = variableNames.slice(rowBits, rowBits + colBits).join(' ')
+  const halfLabel = half === undefined ? undefined : `${variableNames[4]} = ${half}`
+  const cell = half === undefined ? 88 : 76
+  const headerWidth = 64
+  const headerHeight = 48
+  const styles = {
+    '--kmap-cell-max': `${cell}px`,
+    '--kmap-header-width': `calc(var(--kmap-cell-size) * ${headerWidth} / ${cell})`,
+    '--kmap-header-height': `calc(var(--kmap-cell-size) * ${headerHeight} / ${cell})`,
+  } as CSSProperties
 
-interface GridConfig {
-  rowBits: number
-  colBits: number
-  rowLabel: string
-  colLabel: string
-}
-
-function getConfig(variables: 2 | 3 | 4, varNames: string[]): GridConfig {
-  const v = (i: number) => varNames[i] ?? String.fromCharCode(65 + i)
-  if (variables === 2)
-    return { rowBits: 1, colBits: 1, rowLabel: v(0), colLabel: v(1) }
-  if (variables === 3)
-    return {
-      rowBits: 1,
-      colBits: 2,
-      rowLabel: v(0),
-      colLabel: v(1) + v(2),
-    }
-  return {
-    rowBits: 2,
-    colBits: 2,
-    rowLabel: v(0) + v(1),
-    colLabel: v(2) + v(3),
+  function mintermAt(row: number, col: number) {
+    return variables === 5 ? getMintermAt5(row, col, half ?? 0) : getMintermAt(row, col, variables)
   }
-}
-
-export default function KMapGrid() {
-  const { variables, variableNames, cellValues, groups, toggleCell } = useKMapStore()
-
-  // 5-variable uses a separate two-map layout
-  if (variables === 5) return <KMapGrid5 />
-
-  const { rowBits, colBits, rowLabel, colLabel } = getConfig(variables, variableNames)
-  const rowGray = getGrayOrder(rowBits)
-  const colGray = getGrayOrder(colBits)
 
   return (
-    <div className="relative inline-block">
-      <table
-        className="border-collapse"
-        style={{ tableLayout: 'fixed' }}
-      >
-        <thead>
-          <tr>
-            {/* Top-left corner label */}
-            <th
-              className="text-[13px] font-mono font-bold text-text-primary border border-neutral-700 bg-surface relative"
-              style={{ width: HEADER_W, height: HEADER_H }}
-            >
-              <span className="absolute bottom-1 left-1.5">{rowLabel}</span>
-              <span className="absolute top-1 right-1.5">{colLabel}</span>
-              {/* Diagonal line */}
-              <svg
-                className="absolute inset-0 w-full h-full pointer-events-none"
-                preserveAspectRatio="none"
-              >
-                <line x1="0" y1="0" x2="100%" y2="100%" stroke="currentColor" strokeWidth="1" className="text-neutral-400 dark:text-neutral-600" />
-              </svg>
-            </th>
-
-            {/* Column headers */}
-            {colGray.map((cg, ci) => (
-              <th
-                key={ci}
-                className="border border-neutral-700 bg-surface text-center"
-                style={{ width: CELL_W, height: HEADER_H }}
-              >
-                <span className="text-[13px] font-mono font-bold text-text-primary">
-                  {cg.toString(2).padStart(colBits, '0')}
-                </span>
+    <div className="flex shrink-0 flex-col items-center gap-2">
+      {halfLabel && <span className="rounded-md border border-border-theme bg-surface px-2.5 py-1 font-mono text-xs font-semibold">{halfLabel}</span>}
+      <div className="kmap-grid relative" style={styles}>
+        <table className="kmap-grid-table" aria-label={halfLabel ? `Karnaugh map, ${halfLabel}` : 'Karnaugh map'}>
+          <thead>
+            <tr>
+              <th className="kmap-axis-corner" aria-label={`Rows ${rowLabel}, columns ${colLabel}`}>
+                <span className="absolute bottom-0.5 left-0.5 px-0.5">{rowLabel}</span>
+                <span className="absolute right-0.5 top-0.5 px-0.5">{colLabel}</span>
               </th>
-            ))}
-          </tr>
-        </thead>
-
-        <tbody>
-          {rowGray.map((rg, ri) => (
-            <tr key={ri}>
-              {/* Row header */}
-              <th
-                className="border border-neutral-700 bg-surface text-center"
-                style={{ width: HEADER_W, height: CELL_H }}
-              >
-                <span className="text-[13px] font-mono font-bold text-text-primary">
-                  {rg.toString(2).padStart(rowBits, '0')}
-                </span>
-              </th>
-
-              {/* Cells */}
-              {colGray.map((_, ci) => {
-                const minterm = getMintermAt(ri, ci, variables)
-                return (
-                  <KMapCell
-                    key={ci}
-                    minterm={minterm}
-                    value={cellValues[minterm] ?? 0}
-                    groups={groups}
-                    onToggle={() => toggleCell(minterm)}
-                    cellSize={CELL_W}
-                  />
-                )
-              })}
+              {getGrayOrder(colBits).map((bits) => (
+                <th key={bits} scope="col">{bits.toString(2).padStart(colBits, '0')}</th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-
-      {/* SVG group overlay — rendered on top of the table */}
-      <GroupOverlay groups={groups} numVars={variables} />
+          </thead>
+          <tbody>
+            {getGrayOrder(rowBits).map((bits, row) => (
+              <tr key={bits}>
+                <th scope="row">{bits.toString(2).padStart(rowBits, '0')}</th>
+                {Array.from({ length: numCols }, (_, col) => {
+                  const minterm = mintermAt(row, col)
+                  return <KMapCell key={minterm} minterm={minterm} value={cellValues[minterm] ?? 0} />
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <GroupOverlay groups={groups} variables={variables} half={half}
+          rows={numRows} cols={numCols} cell={cell} headerWidth={headerWidth}
+          headerHeight={headerHeight} mintermAt={mintermAt} />
+      </div>
     </div>
   )
 }
 
+export default function KMapGrid() {
+  const variables = useKMapStore((store) => store.variables)
+
+  return (
+    <div className="flex flex-wrap justify-center gap-x-5 gap-y-5">
+      {variables === 5 ? <><MapTable half={0} /><MapTable half={1} /></> : <MapTable />}
+    </div>
+  )
+}

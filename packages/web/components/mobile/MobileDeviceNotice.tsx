@@ -423,7 +423,7 @@ export default function MobileDeviceNotice({ children }: MobileDeviceNoticeProps
         /* Floating banner trigger when dismissed so user can re-open anytime on mobile */
         <aside
           aria-label="Desktop experience notice"
-          className="fixed bottom-4 left-4 z-50 lg:hidden"
+          className="mobile-desktop-notice fixed bottom-4 left-4 z-50 lg:hidden"
         >
           <button
             type="button"

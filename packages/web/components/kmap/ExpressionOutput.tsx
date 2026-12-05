@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { Copy, Check, ChevronDown, ChevronUp, Cpu } from 'lucide-react'
 import { useKMapStore } from '@/stores/useKMapStore'
@@ -14,26 +14,39 @@ import type { KMapGroup } from '@/lib/kmap/types'
 import BuildCircuitModal from './BuildCircuitModal'
 
 interface ExpressionOutputProps {
-  projectId?: string | undefined
   userId?: string | undefined
 }
 
-function CopyBtn({ text }: { text: string }) {
+function ExpressionRow({ label, text, children }: { label: string; text: string; children?: ReactNode }) {
   const [copied, setCopied] = useState(false)
-  function handleCopy() {
-    navigator.clipboard.writeText(text).then(() => {
+
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
       setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    })
+    } catch {
+      useToastStore.getState().showToast('Could not copy the expression.')
+    }
   }
+
   return (
-    <button
-      onClick={handleCopy}
-      title="Copy"
-      className="shrink-0 p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-500 hover:text-text-primary transition-colors cursor-pointer"
-    >
-      {copied ? <Check size={16} className="text-green-500" /> : <Copy size={16} />}
-    </button>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border-theme px-3 py-2.5 last:border-b-0 sm:px-4">
+      <div className="min-w-0">
+        <h3 className="mb-0.5 text-xs font-bold text-text-secondary">{label}</h3>
+        <div className="font-mono text-sm font-semibold break-words text-text-primary">{children ?? text}</div>
+      </div>
+      <button type="button" onClick={copy} data-kmap-export-ignore
+        aria-label={`Copy ${label}`} title={`Copy ${label}`} className="kmap-button">
+        {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+      </button>
+      <span role="status" className="sr-only">{copied ? `${label} copied` : ''}</span>
+    </div>
   )
 }
 
@@ -48,8 +61,8 @@ function ColoredSOP({
   const hoveredGroupId = useKMapStore((s) => s.hoveredGroupId)
   const setHoveredGroupId = useKMapStore((s) => s.setHoveredGroupId)
 
-  if (!sop || sop === '0') return <span className="text-neutral-500 font-mono text-lg md:text-xl font-medium">0</span>
-  if (sop === '1') return <span className="text-green-500 font-mono text-lg md:text-xl font-bold">1</span>
+  if (!sop || sop === '0') return <span className="text-text-primary font-mono text-lg font-medium">0</span>
+  if (sop === '1') return <span className="text-[var(--kmap-one-text)] font-mono text-lg font-bold">1</span>
 
   const terms = sop.split(' + ')
   return (
@@ -65,12 +78,12 @@ function ColoredSOP({
               onMouseEnter={() => group && setHoveredGroupId(group.id)}
               onMouseLeave={() => setHoveredGroupId(null)}
               style={{
-                color: group?.color ?? 'var(--color-text-primary)',
+                color: group ? `color-mix(in srgb, ${group.color} 60%, var(--text-primary))` : 'var(--text-primary)',
                 backgroundColor: isHovered && group ? `${group.color}22` : 'transparent',
                 borderColor: isHovered && group ? group.color : 'transparent',
               }}
               className={`font-bold px-1.5 py-0.5 rounded transition-all cursor-pointer border inline-flex items-center gap-1 ${
-                isHovered ? 'ring-2 shadow-xs' : 'hover:bg-neutral-800/20'
+                isHovered ? 'ring-2 shadow-xs' : 'hover:bg-surface-elevated'
               }`}
               title={group ? `Group ${groupNumber}: ${term}` : undefined}
             >
@@ -80,7 +93,6 @@ function ColoredSOP({
                   className="text-[10px] px-1 py-0.2 rounded font-sans font-semibold tracking-wider uppercase opacity-85"
                   style={{
                     backgroundColor: `${group.color}33`,
-                    color: group.color,
                   }}
                 >
                   G{groupNumber}
@@ -88,7 +100,7 @@ function ColoredSOP({
               )}
             </span>
             {i < terms.length - 1 && (
-              <span className="text-neutral-400 dark:text-neutral-500 mx-2 font-normal select-none">+</span>
+              <span className="text-text-secondary mx-2 font-normal select-none">+</span>
             )}
           </span>
         )
@@ -110,6 +122,7 @@ export default function ExpressionOutput({ userId }: ExpressionOutputProps) {
     essentialPIs,
     primeImplicants,
     variableNames,
+    variables,
     hoveredGroupId,
     setHoveredGroupId,
   } = useKMapStore()
@@ -170,7 +183,7 @@ export default function ExpressionOutput({ userId }: ExpressionOutputProps) {
       return
     }
 
-    const result = synthesizeCircuitFromSOP(minimalSOP, variableNames)
+    const result = synthesizeCircuitFromSOP(minimalSOP, variableNames.slice(0, variables))
     if (!result.success) {
       useToastStore.getState().showToast(result.error ?? 'Failed to build circuit.')
       return
@@ -256,9 +269,6 @@ export default function ExpressionOutput({ userId }: ExpressionOutputProps) {
         return
       }
 
-      // Also set client stores so the editor renders the circuit instantly
-      applyToCurrentBoard(pendingSynthesis)
-
       setIsModalOpen(false)
       setPendingSynthesis(null)
       setIsSubmitting(false)
@@ -285,92 +295,37 @@ export default function ExpressionOutput({ userId }: ExpressionOutputProps) {
         isSubmitting={isSubmitting}
       />
 
-      <div className="border-t border-border-theme bg-surface shrink-0">
-        {/* Main expressions row */}
-        <div className="flex items-stretch gap-0 divide-x divide-border-theme">
-          {/* SOP Column (Minimal + Canonical) */}
-          <div className="flex-1 min-w-0 flex flex-col divide-y divide-border-theme/40">
-            {/* Minimal SOP */}
-            <div className="flex items-center gap-3 px-5 py-2.5 flex-1 min-w-0">
-              <span className="text-xs sm:text-sm font-extrabold text-text-secondary shrink-0 uppercase tracking-wider w-11">
-                SOP
-              </span>
-              <div className="flex-1 min-w-0 overflow-x-auto py-0.5">
-                <ColoredSOP sop={minimalSOP} groups={groups} />
-              </div>
-              <CopyBtn text={minimalSOP} />
-            </div>
-
-            {/* Canonical SOP */}
-            <div className="flex items-center gap-2.5 px-5 py-2 min-w-0 bg-surface/40 text-xs">
-              <span className="font-bold text-text-secondary uppercase tracking-wider shrink-0 text-[11px] w-28">
-                Canonical SOP
-              </span>
-              <div className="flex-1 min-w-0 overflow-x-auto py-0.5">
-                <span className="font-mono text-xs sm:text-sm text-text-primary select-text font-semibold">
-                  {canonicalSOP}
-                </span>
-              </div>
-              <CopyBtn text={canonicalSOP} />
-            </div>
+      <section aria-label="Boolean expressions" className="kmap-expressions shrink-0 border-t border-border-theme bg-surface">
+        <div className="grid sm:grid-cols-2 sm:divide-x sm:divide-border-theme">
+          <div className="min-w-0 border-b border-border-theme sm:border-b-0">
+            <ExpressionRow label="SOP" text={minimalSOP}>
+              <ColoredSOP sop={minimalSOP} groups={groups} />
+            </ExpressionRow>
+            <ExpressionRow label="Canonical SOP" text={canonicalSOP} />
           </div>
-
-          {/* POS Column (Minimal + Canonical) */}
-          <div className="flex-1 min-w-0 flex flex-col divide-y divide-border-theme/40">
-            {/* Minimal POS */}
-            <div className="flex items-center gap-3 px-5 py-2.5 flex-1 min-w-0">
-              <span className="text-xs sm:text-sm font-extrabold text-text-secondary shrink-0 uppercase tracking-wider w-11">
-                POS
-              </span>
-              <div className="flex-1 min-w-0 overflow-x-auto py-0.5">
-                <span className="font-mono text-lg md:text-xl tracking-wide text-text-primary font-medium select-text">
-                  {minimalPOS || '—'}
-                </span>
-              </div>
-              <CopyBtn text={minimalPOS} />
-            </div>
-
-            {/* Canonical POS */}
-            <div className="flex items-center gap-2.5 px-5 py-2 min-w-0 bg-surface/40 text-xs">
-              <span className="font-bold text-text-secondary uppercase tracking-wider shrink-0 text-[11px] w-28">
-                Canonical POS
-              </span>
-              <div className="flex-1 min-w-0 overflow-x-auto py-0.5">
-                <span className="font-mono text-xs sm:text-sm text-text-primary select-text font-semibold">
-                  {canonicalPOS}
-                </span>
-              </div>
-              <CopyBtn text={canonicalPOS} />
-            </div>
+          <div className="min-w-0">
+            <ExpressionRow label="POS" text={minimalPOS}>
+              <span className="text-lg">{minimalPOS || '—'}</span>
+            </ExpressionRow>
+            <ExpressionRow label="Canonical POS" text={canonicalPOS} />
           </div>
-
-          {/* Actions Column (Build Circuit & Details Toggle) */}
-          <div className="flex items-center px-4 py-2 shrink-0 gap-2">
-            <button
-              type="button"
-              onClick={handleBuildCircuit}
-              className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#4F6EF7] hover:bg-[#435dd4] text-white text-xs sm:text-sm font-bold shadow-xs hover:shadow transition-all cursor-pointer group"
-              title="Synthesize logic gates and wire circuit on Board"
-            >
-              <Cpu size={16} className="group-hover:rotate-12 transition-transform" />
-              <span>Build Circuit</span>
+        </div>
+        <div data-kmap-export-ignore className="flex flex-wrap items-center justify-between gap-2 border-t border-border-theme px-3 py-2 sm:justify-end sm:px-4">
+          {primeImplicants.length > 0 && (
+            <button type="button" className="kmap-button" aria-expanded={showPIs}
+              aria-controls={showPIs ? 'kmap-prime-implicants' : undefined} onClick={() => setShowPIs((value) => !value)}>
+              {showPIs ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronUp size={14} aria-hidden="true" />}
+              Prime implicants
             </button>
-
-            {primeImplicants.length > 0 && (
-              <button
-                onClick={() => setShowPIs((v) => !v)}
-                className="p-2 text-neutral-500 hover:text-text-primary hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded transition-colors cursor-pointer shrink-0"
-                title={showPIs ? 'Hide prime implicants' : 'Show prime implicants'}
-              >
-                {showPIs ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-              </button>
-            )}
-          </div>
+          )}
+          <button type="button" onClick={handleBuildCircuit} className="kmap-button kmap-primary">
+            <Cpu size={15} aria-hidden="true" /> Build Circuit
+          </button>
         </div>
 
         {/* Prime implicants detail */}
         {showPIs && primeImplicants.length > 0 && (
-          <div className="px-5 pb-3 pt-2 flex flex-col gap-2 border-t border-border-theme/50">
+          <div id="kmap-prime-implicants" className="flex flex-col gap-2 border-t border-border-theme px-3 py-3 sm:px-4">
             <div className="flex items-start gap-3 text-sm">
               <span className="text-text-secondary font-semibold shrink-0 w-24">All PIs:</span>
               <div className="flex flex-wrap gap-2">
@@ -387,7 +342,7 @@ export default function ExpressionOutput({ userId }: ExpressionOutputProps) {
                         isHovered ? 'ring-2' : ''
                       }`}
                       style={{
-                        color: g?.color ?? 'var(--color-text-primary)',
+                        color: g ? `color-mix(in srgb, ${g.color} 60%, var(--text-primary))` : 'var(--text-primary)',
                         backgroundColor: g ? (isHovered ? `${g.color}33` : `${g.color}1a`) : 'transparent',
                         borderColor: g ? (isHovered ? g.color : `${g.color}40`) : 'transparent',
                       }}
@@ -408,7 +363,7 @@ export default function ExpressionOutput({ userId }: ExpressionOutputProps) {
               <span className="text-text-secondary font-semibold shrink-0 w-24">Essential:</span>
               <div className="flex flex-wrap gap-2">
                 {essentialPIs.length === 0 ? (
-                  <span className="text-neutral-500 text-sm">none</span>
+                  <span className="text-text-secondary text-sm">none</span>
                 ) : (
                   essentialPIs.map((pi, i) => {
                     const g = groups.find((g) => g.implicant.expression === pi.expression)
@@ -423,7 +378,7 @@ export default function ExpressionOutput({ userId }: ExpressionOutputProps) {
                           isHovered ? 'ring-2' : ''
                         }`}
                         style={{
-                          color: g?.color ?? 'var(--color-text-primary)',
+                          color: g ? `color-mix(in srgb, ${g.color} 60%, var(--text-primary))` : 'var(--text-primary)',
                           backgroundColor: g ? (isHovered ? `${g.color}33` : `${g.color}1a`) : 'transparent',
                           borderColor: g ? (isHovered ? g.color : `${g.color}60`) : 'transparent',
                         }}
@@ -443,7 +398,7 @@ export default function ExpressionOutput({ userId }: ExpressionOutputProps) {
             </div>
           </div>
         )}
-      </div>
+      </section>
     </>
   )
 }

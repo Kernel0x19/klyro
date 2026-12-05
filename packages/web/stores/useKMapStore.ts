@@ -16,6 +16,7 @@ import { findPrimeImplicants, buildSOPTerm } from '@/lib/kmap/quineMcCluskey'
 import { selectMinimalCover } from '@/lib/kmap/petrick'
 import { toSOP, toPOS } from '@/lib/kmap/expressionBuilder'
 import { buildKMapGroups } from '@/lib/kmap/groupFinder'
+import { parseSOP } from '@/lib/kmap/parseSOP'
 
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -50,17 +51,18 @@ interface KMapState {
 
   // Actions
   setVariables: (n: VarCount) => void
-  setVariableName: (index: number, name: string) => void
+  setVariableName: (index: number, name: string) => string | null
   toggleCell: (minterm: number) => void
   setCellValue: (minterm: number, val: CellValue) => void
   reset: () => void
+  resetProject: () => void
 
   // Quick-fill actions
   fillAll: (val: CellValue) => void
   invertCells: () => void
 
   /** Parse a SOP string and fill in the K-Map cells that match the expression */
-  loadFromSOP: (sop: string) => void
+  loadFromSOP: (sop: string) => string | null
 
   /** Persistence: snapshot for Supabase */
   toSnapshot: () => SavedKMapState
@@ -195,55 +197,20 @@ function buildQMSteps(
   return steps
 }
 
-/**
- * Minimal SOP parser → cell values.
- * Supports terms like A'B, AB'C, etc. joined by " + ".
- * Sets matching minterms to 1, leaves others at 0.
- */
-function parseSOP(sop: string, variables: VarCount, varNames: string[]): CellValue[] {
-  const cells = makeDefaultCells(variables)
-  const terms = sop.split('+').map((t) => t.trim()).filter(Boolean)
-  const names = varNames.slice(0, variables)
-  const total = 1 << variables
-
-  for (const term of terms) {
-    // Parse each literal: letter optionally followed by '
-    const literalRe = /([A-Za-z]+)'?/g
-    const constraints: { idx: number; val: number }[] = []
-    let match: RegExpExecArray | null
-    let pos = 0
-
-    while ((match = literalRe.exec(term)) !== null) {
-      const letter = match[0]!.replace("'", '')
-      const complemented = match[0]!.endsWith("'")
-      const idx = names.findIndex((n) => n.toUpperCase() === letter.toUpperCase())
-      if (idx === -1) continue
-      constraints.push({ idx, val: complemented ? 0 : 1 })
-      pos = literalRe.lastIndex
-    }
-    void pos
-
-    if (constraints.length === 0) continue
-
-    // Find all minterms that satisfy every constraint
-    for (let m = 0; m < total; m++) {
-      let ok = true
-      for (const { idx, val } of constraints) {
-        const bit = 1 << (variables - 1 - idx)
-        const mVal = (m & bit) ? 1 : 0
-        if (mVal !== val) { ok = false; break }
-      }
-      if (ok) cells[m] = 1
-    }
-  }
-
-  return cells
-}
-
 // ── Store ─────────────────────────────────────────────────────────────────────
 
 const DEFAULT_VAR_NAMES = ['A', 'B', 'C', 'D', 'E']
 const DEFAULT_VARS: VarCount = 4
+
+function normalizeVariableNames(names: string[]): string[] {
+  const labels: string[] = []
+  DEFAULT_VAR_NAMES.forEach((name, index) => {
+    const saved = names[index]?.trim().toUpperCase()
+    const fallback = [name, ...DEFAULT_VAR_NAMES].find((candidate) => !labels.includes(candidate))!
+    labels.push(saved && /^[A-Z][A-Z0-9]?$/.test(saved) && !labels.includes(saved) ? saved : fallback)
+  })
+  return labels
+}
 
 export const useKMapStore = create<KMapState>((set, get) => {
   const initCells = makeDefaultCells(DEFAULT_VARS)
@@ -280,9 +247,13 @@ export const useKMapStore = create<KMapState>((set, get) => {
 
     setVariableName: (index, name) => {
       const variableNames = [...get().variableNames]
-      variableNames[index] = name.slice(0, 2).toUpperCase() || (DEFAULT_VAR_NAMES[index] ?? 'A')
+      const label = name.trim().toUpperCase()
+      if (!/^[A-Z][A-Z0-9]?$/.test(label)) return 'Use one or two letters or digits, starting with a letter.'
+      if (variableNames.some((other, i) => i !== index && other === label)) return 'Each variable needs a unique name.'
+      variableNames[index] = label
       const { variables, cellValues } = get()
       set({ variableNames, ...recompute(variables, variableNames, cellValues) })
+      return null
     },
 
     toggleCell: (minterm) => {
@@ -307,10 +278,23 @@ export const useKMapStore = create<KMapState>((set, get) => {
       set({ cellValues, hoveredMinterm: null, hoveredGroupId: null, ...recompute(variables, variableNames, cellValues) })
     },
 
+    resetProject: () => {
+      const cellValues = makeDefaultCells(DEFAULT_VARS)
+      set({ variables: DEFAULT_VARS, variableNames: [...DEFAULT_VAR_NAMES], cellValues,
+        hoveredMinterm: null, hoveredGroupId: null, ...recompute(DEFAULT_VARS, DEFAULT_VAR_NAMES, cellValues) })
+    },
+
     loadFromSOP: (sop) => {
       const { variables, variableNames } = get()
-      const cellValues = parseSOP(sop, variables, variableNames)
+      const parsed = parseSOP(sop, variableNames.slice(0, variables))
+      if (!parsed.terms) return parsed.error
+      const cellValues = makeDefaultCells(variables).map<CellValue>((_, minterm) =>
+        parsed.terms.some((term) => term.every(({ varIndex, inverted }) =>
+          Boolean(minterm & (1 << (variables - 1 - varIndex))) !== inverted
+        )) ? 1 : 0
+      )
       set({ cellValues, ...recompute(variables, variableNames, cellValues) })
+      return null
     },
 
     toSnapshot: (): SavedKMapState => {
@@ -324,11 +308,13 @@ export const useKMapStore = create<KMapState>((set, get) => {
     },
 
     loadSnapshot: (snap) => {
-      const variables = snap.variables as VarCount
-      const variableNames = snap.variableNames.length >= 5
-        ? snap.variableNames
-        : [...snap.variableNames, ...DEFAULT_VAR_NAMES.slice(snap.variableNames.length)]
-      const cellValues = snap.cellValues as CellValue[]
+      const variables = snap.variables >= 2 && snap.variables <= 5 && Number.isInteger(snap.variables)
+        ? snap.variables : DEFAULT_VARS
+      const variableNames = normalizeVariableNames(snap.variableNames ?? [])
+      const cellValues = makeDefaultCells(variables).map((_, index) => {
+        const cell = snap.cellValues?.[index]
+        return cell === 1 || cell === 'X' ? cell : 0
+      })
       set({ variables, variableNames, cellValues, ...recompute(variables, variableNames, cellValues) })
     },
   }

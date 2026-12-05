@@ -5,7 +5,6 @@ import {
   Background,
   BackgroundVariant,
   Controls,
-  useNodesState,
   useEdgesState,
   ReactFlowProvider,
   Panel,
@@ -23,11 +22,10 @@ import InputClockSectionNode from './canvas/InputClockSectionNode'
 import { useBoardStore } from '@/stores/useBoardStore'
 import { IC_LIBRARY } from '@/lib/icLibrary'
 import SignalEdge from './canvas/SignalEdge'
-import CanvasToast from './canvas/CanvasToast'
 import { useToastStore } from '@/stores/useToastStore'
 import { validatePinConnection } from '@/lib/pinValidator'
 import { RoutingContext, type BoundingBox } from '@/lib/routingContext'
-import { simulateBoard, type PinSignals } from '@/lib/simulationEngine'
+import { simulateBoard, type PinSignals, type SignalState } from '@/lib/simulationEngine'
 import { useEditorEdgesStore } from '@/stores/useEditorEdgesStore'
 import { useUndoRedo } from '@/components/hooks/useUndoRedo'
 const NODE_TYPES = {
@@ -245,10 +243,6 @@ function Canvas() {
       displayValues,
     ]
   )
-  const [nodes, setNodes, onNodesChange] = useNodesState(boardNodes)
-  useEffect(() => {
-    setNodes(boardNodes)
-  }, [boardNodes, setNodes])
   const nodeTypes = useMemo(() => NODE_TYPES, [])
   const edgeTypes = useMemo(() => EDGE_TYPES, [])
   const lastWaveformKeyRef = useRef<string>('')
@@ -280,15 +274,9 @@ function Canvas() {
     if (isStateChanged) {
       setChipStates(updatedChipStates)
     }
-    const prev = edgesRef.current
-    const isDifferent =
-      prev.length !== updatedEdges.length ||
-      prev.some(
-        (e, i) => e.data?.signalState !== updatedEdges[i]?.data?.signalState
-      )
-    if (isDifferent) {
-      setEdges(updatedEdges)
-    }
+    useEditorEdgesStore.getState().setEdgeSignals(Object.fromEntries(
+      updatedEdges.map((edge) => [edge.id, edge.data?.signalState as SignalState]),
+    ))
     setOutputStates(newOutputStates)
     const activeSignals: string[] = []
     for (const e of edgesRef.current) {
@@ -378,7 +366,8 @@ function Canvas() {
         }
       }
 
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedEdge) {
+      if (!isInputFocused && (e.key === 'Delete' || e.key === 'Backspace') && selectedEdge) {
+        e.preventDefault()
         setEdges(edges.filter((ed) => ed.id !== selectedEdge))
         setSelectedEdge(null)
         useToastStore.getState().showToast('Wire deleted')
@@ -393,7 +382,7 @@ function Canvas() {
   }, [selectedEdge, edges, setEdges, clearSelection, setActiveTool])
   const onConnect = useCallback(
     (connection: Connection) => {
-      const result = validatePinConnection(connection, icSlots)
+      const result = validatePinConnection(connection, icSlots, edgesRef.current)
       if (!result.valid) {
         useToastStore.getState().showToast(result.message)
         return
@@ -471,7 +460,7 @@ function Canvas() {
           }
         `}</style>
         <ReactFlow
-          nodes={nodes}
+          nodes={boardNodes}
           nodesDraggable={false}
           nodesConnectable={activeTool === 'wire'}
           panOnDrag={activeTool === 'pan'}
@@ -480,7 +469,6 @@ function Canvas() {
           selectionOnDrag={false}
           edges={edges}
           nodeTypes={nodeTypes}
-          onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onPaneClick={() => {
             clearSelection()
@@ -544,7 +532,6 @@ function Canvas() {
             </span>
           </Panel>
         </ReactFlow>
-        <CanvasToast />
       </div>
     </RoutingContext.Provider>
   )

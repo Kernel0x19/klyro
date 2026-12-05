@@ -12,42 +12,33 @@ interface FSMModuleProps {
 }
 
 export default function FSMModule({ projectId }: FSMModuleProps) {
+  const hasStates = useFSMStore((s) => s.states.length > 0)
   const viewMode = useFSMStore((s) => s.viewMode)
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-bg">
+    <div className="fsm-workspace flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
       <FSMControls projectId={projectId} />
 
-      {/* Main visual canvas container */}
-      <div id="fsm-export-area" className="flex-1 flex overflow-hidden relative">
-        {viewMode === 'diagram' && (
-          <div className="flex-1 h-full">
-            <FSMDiagramCanvas />
+      <div id="fsm-export-area" className="relative flex min-h-48 flex-1 overflow-hidden bg-bg">
+        {!hasStates ? (
+          <div className="fsm-empty-grid grid w-full place-items-center p-4">
+            <div className="rounded-lg border border-border-theme bg-bg px-6 py-4 text-center shadow-sm">
+              <p className="text-sm font-semibold text-text-primary">No states yet</p>
+              <p className="mt-1 text-xs text-text-secondary">Add a state or choose a preset to start.</p>
+            </div>
           </div>
-        )}
-
-        {viewMode === 'asm' && (
-          <div className="flex-1 h-full">
-            <ASMChartCanvas />
-          </div>
-        )}
-
-        {viewMode === 'split' && (
-          <div className="flex-1 flex h-full divide-x divide-border-theme">
-            <div className="flex-1 h-full relative">
-              <div className="absolute top-3 left-4 z-10 px-2 py-0.5 rounded bg-surface/90 border border-border-theme text-[10px] font-mono text-text-secondary select-none">
-                State Diagram
+        ) : (
+          <>
+            {viewMode !== 'asm' && <div className="min-w-0 flex-1"><FSMDiagramCanvas showLabel={viewMode === 'split'} /></div>}
+            {viewMode !== 'diagram' && (
+              <div className={`min-w-0 flex-1 ${viewMode === 'split' ? 'border-l border-border-theme' : ''}`}>
+                <ASMChartCanvas />
               </div>
-              <FSMDiagramCanvas />
-            </div>
-            <div className="flex-1 h-full relative">
-              <ASMChartCanvas />
-            </div>
-          </div>
+            )}
+          </>
         )}
       </div>
 
-      {/* State Table & Logic Equations Drawer */}
       <StateTablePanel />
     </div>
   )

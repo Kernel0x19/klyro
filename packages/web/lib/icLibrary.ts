@@ -8,6 +8,8 @@ export interface ICPin {
   function: PinFunction
 }
 
+export type GateType = 'AND' | 'OR' | 'NOT' | 'NAND' | 'NOR' | 'XOR'
+
 export interface ICEntry {
   part: string
   name: string
@@ -19,6 +21,8 @@ export interface ICEntry {
   advanced: boolean
   datasheetUrl?: string
   pins: ICPin[]
+  gateType?: GateType
+  gateGroups?: { inputs: number[]; output: number }[]
 }
 
 export interface ICCategory {
@@ -88,6 +92,7 @@ export const IC_LIBRARY: ICCategory[] = [
         // Datasheet: TI SN74LS00
         // Gates: A(1A/1B→1Y) A(2A/2B→2Y) A(3A/3B→3Y) A(4A/4B→4Y)
         part: '74LS00',
+        gateType: 'NAND',
         name: 'Quad 2-Input NAND',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -116,6 +121,7 @@ export const IC_LIBRARY: ICCategory[] = [
         // ── 74LS02  Quad 2-Input NOR  DIP14 ──────────────────────────────
         // Note: output is pin 1, inputs are 2&3 — reversed from 74LS00!
         part: '74LS02',
+        gateType: 'NOR',
         name: 'Quad 2-Input NOR',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -144,6 +150,7 @@ export const IC_LIBRARY: ICCategory[] = [
         // ── 74LS03  Quad 2-Input NAND OC  DIP14 ──────────────────────────
         // Same pinout as 74LS00 — open-collector outputs
         part: '74LS03',
+        gateType: 'NAND',
         name: 'Quad 2-Input NAND OC',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -171,6 +178,7 @@ export const IC_LIBRARY: ICCategory[] = [
       {
         // ── 74LS04  Hex Inverter  DIP14 ───────────────────────────────────
         part: '74LS04',
+        gateType: 'NOT',
         name: 'Hex Inverter',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -199,6 +207,7 @@ export const IC_LIBRARY: ICCategory[] = [
         // ── 74LS05  Hex Inverter OC  DIP14 ────────────────────────────────
         // Same pinout as 74LS04
         part: '74LS05',
+        gateType: 'NOT',
         name: 'Hex Inverter OC',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -227,6 +236,7 @@ export const IC_LIBRARY: ICCategory[] = [
         // ── 74LS08  Quad 2-Input AND  DIP14 ───────────────────────────────
         // Same pinout as 74LS00
         part: '74LS08',
+        gateType: 'AND',
         name: 'Quad 2-Input AND',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -254,6 +264,7 @@ export const IC_LIBRARY: ICCategory[] = [
       {
         // ── 74LS10  Triple 3-Input NAND  DIP14 ────────────────────────────
         part: '74LS10',
+        gateType: 'NAND',
         name: 'Triple 3-Input NAND',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -282,6 +293,7 @@ export const IC_LIBRARY: ICCategory[] = [
         // ── 74LS11  Triple 3-Input AND  DIP14 ─────────────────────────────
         // Same pinout as 74LS10
         part: '74LS11',
+        gateType: 'AND',
         name: 'Triple 3-Input AND',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -310,6 +322,7 @@ export const IC_LIBRARY: ICCategory[] = [
         // ── 74LS14  Hex Schmitt Inverter  DIP14 ───────────────────────────
         // Same pinout as 74LS04
         part: '74LS14',
+        gateType: 'NOT',
         name: 'Hex Schmitt Inverter',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -337,6 +350,7 @@ export const IC_LIBRARY: ICCategory[] = [
       {
         // ── 74LS20  Dual 4-Input NAND  DIP14 ──────────────────────────────
         part: '74LS20',
+        gateType: 'NAND',
         name: 'Dual 4-Input NAND',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -365,6 +379,7 @@ export const IC_LIBRARY: ICCategory[] = [
         // ── 74LS21  Dual 4-Input AND  DIP14 ───────────────────────────────
         // Same pinout as 74LS20
         part: '74LS21',
+        gateType: 'AND',
         name: 'Dual 4-Input AND',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -393,6 +408,7 @@ export const IC_LIBRARY: ICCategory[] = [
         // ── 74LS27  Triple 3-Input NOR  DIP14 ─────────────────────────────
         // Note: output-first ordering like 74LS02
         part: '74LS27',
+        gateType: 'NOR',
         name: 'Triple 3-Input NOR',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -420,6 +436,8 @@ export const IC_LIBRARY: ICCategory[] = [
       {
         // ── 74LS30  8-Input NAND  DIP14 ───────────────────────────────────
         part: '74LS30',
+        gateType: 'NAND',
+        gateGroups: [{ inputs: [1, 2, 3, 4, 5, 6, 11, 12], output: 8 }],
         name: '8-Input NAND',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -448,6 +466,7 @@ export const IC_LIBRARY: ICCategory[] = [
         // ── 74LS32  Quad 2-Input OR  DIP14 ────────────────────────────────
         // Same pinout as 74LS00
         part: '74LS32',
+        gateType: 'OR',
         name: 'Quad 2-Input OR',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -476,6 +495,7 @@ export const IC_LIBRARY: ICCategory[] = [
         // ── 74LS38  Quad 2-Input NAND OC  DIP14 ───────────────────────────
         // Same pinout as 74LS00
         part: '74LS38',
+        gateType: 'NAND',
         name: 'Quad 2-Input NAND OC',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -504,6 +524,7 @@ export const IC_LIBRARY: ICCategory[] = [
         // ── 74LS86  Quad 2-Input XOR  DIP14 ───────────────────────────────
         // Same pinout as 74LS00
         part: '74LS86',
+        gateType: 'XOR',
         name: 'Quad 2-Input XOR',
         packageType: 'DIP14',
         family: 'LSTTL',
@@ -532,6 +553,7 @@ export const IC_LIBRARY: ICCategory[] = [
         // ── 74LS132  Quad NAND Schmitt  DIP14 ─────────────────────────────
         // Same pinout as 74LS00
         part: '74LS132',
+        gateType: 'NAND',
         name: 'Quad NAND Schmitt',
         packageType: 'DIP14',
         family: 'LSTTL',

@@ -5,7 +5,6 @@
   "private": true,
   "scripts": {
     "dev": "turbo run dev --filter=@klyro/web",
-    "dev:desktop": "turbo run dev --filter=@dls/desktop",
     "build": "turbo run build",
     "test": "turbo run test",
     "lint": "turbo run lint",
@@ -17,8 +16,8 @@
   },
   "engines": {
     "node": ">=20.0.0",
-    "pnpm": ">=9.0.0"
+    "pnpm": ">=9.1.0"
   },
-  "packageManager": "pnpm@9.0.0"
+  "packageManager": "pnpm@9.15.9"
 }
 

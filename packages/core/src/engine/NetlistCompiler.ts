@@ -9,6 +9,7 @@
 import type { Circuit, PinRef } from '../contracts/Circuit'
 import type { ComponentInstance } from '../contracts/Component'
 import { componentRegistry } from '../components/registry/ComponentRegistry'
+import { groupConnectedPins } from './groupConnectedPins'
 
 /**
  * An electrical net linking connected pins together into a shared equipotential node.
@@ -79,37 +80,33 @@ export class NetlistCompiler {
    * @returns Complete Netlist structure with detected errors and warnings
    */
   compile(circuit: Circuit): Netlist {
-    const nodes: NetNode[] = []
-    const components: NetComponent[] = []
     const errors: NetlistError[] = []
     const warnings: NetlistWarning[] = []
-
-    // 1. Build Net Nodes from Wire topology
-    for (const wire of circuit.wires) {
-      nodes.push({
-        id: wire.id,
-        connectedPins: [wire.sourcePin, ...wire.targetPins],
-      })
-    }
-
-    // 2. Map Components and their individual pin attachments to Nets
-    for (const component of circuit.components) {
-      const netComponent: NetComponent = {
-        instanceId: component.id,
-        definitionId: component.definitionId,
-        nets: {},
+    const pinKey = ({ componentId, pinNumber }: PinRef) => JSON.stringify([componentId, pinNumber])
+    const firstWireByPin = new Map<string, string>()
+    const wirePins = circuit.wires.map(({ id, sourcePin, targetPins }) => {
+      const pins = [sourcePin, ...targetPins]
+      for (const pin of pins) {
+        const key = pinKey(pin)
+        if (!firstWireByPin.has(key)) firstWireByPin.set(key, id)
       }
-
-      for (const wire of circuit.wires) {
-        const allPins = [wire.sourcePin, ...wire.targetPins]
-        for (const pin of allPins) {
-          if (pin.componentId === component.id) {
-            netComponent.nets[pin.pinNumber] = wire.id
-          }
-        }
+      return pins
+    })
+    const nodes: NetNode[] = groupConnectedPins(wirePins, pinKey).map((connectedPins) => ({
+      id: firstWireByPin.get(pinKey(connectedPins[0]!))!,
+      connectedPins,
+    }))
+    const components = circuit.components.map<NetComponent>((component) => ({
+      instanceId: component.id,
+      definitionId: component.definitionId,
+      nets: {},
+    }))
+    const componentsById = new Map(components.map((component) => [component.instanceId, component]))
+    for (const net of nodes) {
+      for (const pin of net.connectedPins) {
+        const component = componentsById.get(pin.componentId)
+        if (component) component.nets[pin.pinNumber] = net.id
       }
-
-      components.push(netComponent)
     }
 
     // 3. DRC Rule: Check for Short Circuits (two or more output pins driving the same net)

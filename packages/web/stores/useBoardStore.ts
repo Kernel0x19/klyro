@@ -42,10 +42,6 @@ interface BoardState {
   setActiveTool: (tool: EditorTool) => void
   showGrid: boolean
   toggleShowGrid: () => void
-  isDirty: boolean
-  setDirty: (dirty: boolean) => void
-  lastSavedSnapshot: string | null
-  setLastSavedSnapshot: (snapshot: string | null) => void
   isPowerOn: boolean
   inputStates: Record<string, boolean>
   clockStates: Record<string, boolean>
@@ -101,10 +97,6 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   setActiveTool: (tool) => set({ activeTool: tool }),
   showGrid: true,
   toggleShowGrid: () => set((s) => ({ showGrid: !s.showGrid })),
-  isDirty: false,
-  setDirty: (dirty) => set({ isDirty: dirty }),
-  lastSavedSnapshot: null,
-  setLastSavedSnapshot: (snapshot) => set({ lastSavedSnapshot: snapshot }),
   isPowerOn: true,
   inputStates: {},
   clockStates: {},
@@ -168,14 +160,12 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     })),
   assignIC: (slotId, ic) =>
     set((s) => ({
-      isDirty: true,
       icSlots: s.icSlots.map((slot) =>
         slot.slotId === slotId ? { ...slot, icDefinition: ic } : slot
       ),
     })),
   removeIC: (slotId) =>
     set((s) => ({
-      isDirty: true,
       icSlots: s.icSlots.map((slot) =>
         slot.slotId === slotId
           ? { ...slot, icDefinition: null, isSelected: false }
@@ -207,7 +197,6 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       chipStates: {},
       pinSignals: {},
       waveformHistory: {},
-      isDirty: false,
     })
   },
   setOutputStates: (states) =>
@@ -312,6 +301,5 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       icSlots: state.icSlots,
       inputStates: state.inputStates,
       isPowerOn: state.isPowerOn,
-      isDirty: false,
     }),
 }))
