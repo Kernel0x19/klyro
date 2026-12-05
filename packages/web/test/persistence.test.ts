@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { serializeBoardState, type SavedProjectState } from '@/lib/boardStateSerializer'
-import { createProjectWithBoardState, saveProjectChanges } from '@/lib/circuitService'
+import { createProjectWithBoardState, loadProjectState, saveProjectChanges } from '@/lib/circuitService'
 import { readProjectDraft, writeProjectDraft } from '@/lib/projectState'
 import type { SavedKMapState } from '@/lib/kmap/types'
 
-const mock = vi.hoisted(() => ({ from: vi.fn() }))
+const mock = vi.hoisted(() => ({ from: vi.fn(), abortSignal: vi.fn() }))
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => mock }))
 
 const originalBoard = serializeBoardState([], [], { 0: true }, true)
@@ -24,7 +24,11 @@ beforeEach(() => {
   updateCount = 0
   mock.from.mockReturnValue({
     select() {
-      return { eq() { return this }, maybeSingle: async () => ({ data: readError ? null : row, error: readError ? { message: readError } : null }) }
+      return {
+        eq() { return this },
+        abortSignal(signal: AbortSignal) { mock.abortSignal(signal); return this },
+        maybeSingle: async () => ({ data: readError ? null : row, error: readError ? { message: readError } : null }),
+      }
     },
     update(update: NonNullable<typeof row>) {
       let expected: string
@@ -54,6 +58,12 @@ beforeEach(() => {
 })
 
 describe('project saves', () => {
+  it('passes the editor cancellation signal through to the project read', async () => {
+    const controller = new AbortController()
+    expect(await loadProjectState('p', 'user', controller.signal)).toEqual({ data: row?.board_state, error: null })
+    expect(mock.abortSignal).toHaveBeenCalledWith(controller.signal)
+  })
+
   it('preserves the K-map on a board save and the board on a K-map save', async () => {
     expect(await saveProjectChanges('p', 'user', { board: { base: originalBoard, value: nextBoard } })).toEqual({ error: null })
     expect(row?.board_state).toEqual({ ...nextBoard, kmap: map })

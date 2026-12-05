@@ -394,7 +394,7 @@ export default function EditorActions({
           ) : (
             <>
               <Check className="w-4 h-4 text-green-400" />
-              <span className="text-sm font-medium text-neutral-300">Saved</span>
+              <span className="text-sm font-medium text-neutral-300">{status.local ? 'Draft saved in this browser' : 'Saved'}</span>
             </>
           )}
         </div>

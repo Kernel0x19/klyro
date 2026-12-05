@@ -20,7 +20,7 @@ import {
 
 const AUTOSAVE_DELAY = 3000
 
-type SaveStatus = { state: 'idle' | 'saving' | 'saved' } | { state: 'error'; message: string; conflict?: boolean | undefined }
+type SaveStatus = { state: 'idle' } | { state: 'saving' } | { state: 'saved'; local?: boolean } | { state: 'error'; message: string; conflict?: boolean | undefined }
 const ProjectSaveContext = createContext<{
   isDirty: boolean
   status: SaveStatus
@@ -77,6 +77,8 @@ export default function ProjectSync({ projectId, userId, children }: {
 }) {
   const [ready, setReady] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [draftAvailable, setDraftAvailable] = useState(false)
+  const [offline, setOffline] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [isDirty, setDirty] = useState(false)
   const [status, setStatus] = useState<SaveStatus>({ state: 'idle' })
@@ -90,6 +92,8 @@ export default function ProjectSync({ projectId, userId, children }: {
 
   useEffect(() => {
     let stopped = false
+    const controller = new AbortController()
+    const syncUserId = offline ? undefined : userId
     let timer: ReturnType<typeof setTimeout> | undefined
     let unsubscribe: (() => void)[] = []
     let draftWriteFailed = false
@@ -101,14 +105,17 @@ export default function ProjectSync({ projectId, userId, children }: {
     }
 
     async function initialize() {
-      const remote = userId ? await loadProjectState(projectId, userId) : { data: null, error: null }
+      const remote = syncUserId ? await loadProjectState(projectId, syncUserId, controller.signal) : { data: null, error: null }
       if (stopped) return
+      const draft = readProjectDraft(projectId, userId)
+      setDraftAvailable(Object.keys(draft).length > 0)
       if (remote.error) {
         setLoadError(remote.error)
         return
       }
-      const remoteSections = getProjectSections(remote.data)
-      const draft = readProjectDraft(projectId, userId)
+      const remoteSections = offline
+        ? { board: draft.board?.base ?? null, kmap: draft.kmap?.base ?? null, fsm: draft.fsm?.base ?? null }
+        : getProjectSections(remote.data)
       const expected = { ...remoteSections }
       for (const name of PROJECT_SECTIONS) {
         const change = draft[name]
@@ -145,9 +152,16 @@ export default function ProjectSync({ projectId, userId, children }: {
         pending = next
         const hasChanges = Object.keys(next).length > 0
         draftWriteFailed = !writeProjectDraft(projectId, userId, pending) && hasChanges
-        setDirty(hasChanges && (Boolean(userId) || draftWriteFailed))
-        if (draftWriteFailed) setStatus({ state: 'error', message: 'The browser could not store a recovery draft. Save before leaving this project.' })
-        if (!schedule || !changedSincePrevious || !userId) return
+        setDirty(hasChanges && (Boolean(syncUserId) || draftWriteFailed))
+        if (draftWriteFailed) {
+          setStatus({
+            state: 'error',
+            message: syncUserId
+              ? 'The browser could not store a recovery draft. Save before leaving this project.'
+              : 'The browser could not store your draft. Keep this tab open to preserve your edits.',
+          })
+        }
+        if (!schedule || !changedSincePrevious || !syncUserId) return
         clearTimeout(timer)
         if (hasChanges && !inFlight) timer = setTimeout(() => void save(), AUTOSAVE_DELAY)
       }
@@ -156,8 +170,8 @@ export default function ProjectSync({ projectId, userId, children }: {
         if (inFlight || stopped) return
         clearTimeout(timer)
         updateDraft(false)
-        if (!userId) {
-          if (!draftWriteFailed) setStatus({ state: 'saved' })
+        if (!syncUserId) {
+          if (!draftWriteFailed) setStatus({ state: 'saved', local: true })
           return
         }
         if (Object.keys(pending).length === 0) {
@@ -170,7 +184,7 @@ export default function ProjectSync({ projectId, userId, children }: {
         setStatus({ state: 'saving' })
         try {
           if (replace) {
-            const latest = await loadProjectState(projectId, userId)
+            const latest = await loadProjectState(projectId, syncUserId, controller.signal)
             if (stopped) return
             if (latest.error) throw new Error(latest.error)
             const current = getProjectSections(latest.data)
@@ -178,7 +192,7 @@ export default function ProjectSync({ projectId, userId, children }: {
             if (sending.kmap) sending.kmap.base = current.kmap
             if (sending.fsm) sending.fsm.base = current.fsm
           }
-          const result = await saveProjectChanges(projectId, userId, sending)
+          const result = await saveProjectChanges(projectId, syncUserId, sending)
           if (stopped) return
           if (result.error) {
             setStatus({ state: 'error', message: result.error, conflict: result.conflict })
@@ -212,29 +226,53 @@ export default function ProjectSync({ projectId, userId, children }: {
     }
 
     void initialize().catch(() => {
-      if (!stopped) setLoadError('Could not load this project. Your local draft is still available.')
+      if (stopped) return
+      setDraftAvailable(Object.keys(readProjectDraft(projectId, userId)).length > 0)
+      setLoadError('Could not load this project.')
     })
     return () => {
       stopped = true
+      controller.abort()
       clearTimeout(timer)
       unsubscribe.forEach((stop) => stop())
       window.removeEventListener('beforeunload', preventUnsavedExit)
       saveRef.current = () => {}
     }
-  }, [projectId, userId, attempt])
+  }, [projectId, userId, attempt, offline])
+
+  function reopen(useDraft: boolean) {
+    setReady(false)
+    setLoadError(null)
+    setStatus({ state: 'idle' })
+    setOffline(useDraft)
+    setAttempt((count) => count + 1)
+  }
 
   if (!ready) {
     return (
       <div className="grid h-screen place-content-center gap-3 bg-bg p-6 text-center text-text-primary">
         <p role={loadError ? 'alert' : 'status'}>{loadError ?? 'Loading project…'}</p>
-        {loadError && <button className="underline" onClick={() => { setLoadError(null); setAttempt((count) => count + 1) }}>Retry</button>}
+        {loadError && (
+          <div className="flex justify-center gap-4">
+            <button className="underline" onClick={() => reopen(false)}>Retry</button>
+            {draftAvailable && <button className="underline" onClick={() => reopen(true)}>Open local draft</button>}
+          </div>
+        )}
       </div>
     )
   }
 
   return (
     <ProjectSaveContext.Provider value={{ isDirty, status, save: (replace) => saveRef.current(replace) }}>
-      {children}
+      <div className="flex h-dvh min-h-0 flex-col">
+        {offline && (
+          <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 border-b border-border-theme bg-surface px-4 py-2 text-sm text-text-primary">
+            <span>Working from a local draft. Only sections available in this browser are shown.</span>
+            <button className="underline disabled:opacity-50" disabled={isDirty} onClick={() => reopen(false)}>Reconnect</button>
+          </div>
+        )}
+        {children}
+      </div>
     </ProjectSaveContext.Provider>
   )
 }

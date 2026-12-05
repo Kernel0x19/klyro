@@ -10,13 +10,14 @@ import {
   type ProjectChanges,
 } from './projectState'
 
-async function loadProjectRow(projectId: string, userId: string) {
-  return createClient().from('circuits').select('board_state, last_edited')
-    .eq('project_id', projectId).eq('user_id', userId).maybeSingle()
+async function loadProjectRow(projectId: string, userId: string, signal?: AbortSignal) {
+  const query = createClient().from('circuits').select('board_state, last_edited')
+    .eq('project_id', projectId).eq('user_id', userId)
+  return (signal ? query.abortSignal(signal) : query).maybeSingle()
 }
 
-export async function loadProjectState(projectId: string, userId: string) {
-  const { data, error } = await loadProjectRow(projectId, userId)
+export async function loadProjectState(projectId: string, userId: string, signal?: AbortSignal) {
+  const { data, error } = await loadProjectRow(projectId, userId, signal)
   if (error) return { data: null, error: error.message }
   if (!data) return { data: null, error: 'This project no longer exists or could not be opened.' }
   return { data: data.board_state as SavedProjectState | null, error: null }
