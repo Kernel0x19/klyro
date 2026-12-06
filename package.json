@@ -7,10 +7,13 @@
     "dev": "turbo run dev --filter=@klyro/web",
     "build": "turbo run build",
     "test": "turbo run test",
+    "test:e2e": "playwright test",
+    "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "clean": "turbo run clean"
   },
   "devDependencies": {
+    "@playwright/test": "1.62.1",
     "@types/node": "^26.6.6",
     "turbo": "^2.0.0"
   },
@@ -20,4 +23,3 @@
   },
   "packageManager": "pnpm@9.15.9"
 }
-
