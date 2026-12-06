@@ -77,6 +77,11 @@ body {
   --fsm-chart-label-bg: #eef2ff;
 }
 
+.fsm-transition-label {
+  background-color: var(--fsm-chart-label-bg);
+  color: var(--fsm-chart-label);
+}
+
 .fsm-control-label {
   color: var(--text-secondary);
   font-size: 11px;

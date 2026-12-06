@@ -6,23 +6,25 @@ import { X, Trash2 } from 'lucide-react'
 
 interface EditTransitionModalProps {
   transitionId: string | null
+  draft?: { fromState: string; toState: string } | null
   onClose: () => void
 }
 
-export default function EditTransitionModal({ transitionId, onClose }: EditTransitionModalProps) {
+export default function EditTransitionModal({ transitionId, draft, onClose }: EditTransitionModalProps) {
   const transitions = useFSMStore((s) => s.transitions)
   const states = useFSMStore((s) => s.states)
   const inputs = useFSMStore((s) => s.inputs)
   const outputs = useFSMStore((s) => s.outputs)
   const machineType = useFSMStore((s) => s.machineType)
+  const addTransition = useFSMStore((s) => s.addTransition)
   const updateTransition = useFSMStore((s) => s.updateTransition)
   const removeTransition = useFSMStore((s) => s.removeTransition)
 
   const transition = transitions.find((t) => t.id === transitionId)
-  const fromState = states.find((s) => s.id === transition?.fromState)
-  const toState = states.find((s) => s.id === transition?.toState)
+  const fromState = states.find((s) => s.id === (transition ?? draft)?.fromState)
+  const toState = states.find((s) => s.id === (transition ?? draft)?.toState)
 
-  const [condition, setCondition] = useState('')
+  const [condition, setCondition] = useState(draft && inputs[0] ? `${inputs[0]}=1` : '1')
   const [conditionError, setConditionError] = useState(false)
   const [mealyOutputs, setMealyOutputs] = useState<Record<string, 0 | 1>>({})
 
@@ -34,18 +36,21 @@ export default function EditTransitionModal({ transitionId, onClose }: EditTrans
     }
   }, [transition])
 
-  if (!transitionId || !transition) return null
+  if (!transition && !draft) return null
+  const earlier = transition ? transitions.slice(0, transitions.indexOf(transition)) : transitions
+  const shadowed = earlier.some((edge) => edge.fromState === (transition ?? draft)?.fromState &&
+    parseFSMCondition(edge.condition, inputs)?.kind === 'always')
+
 
   function handleSave() {
-    if (!transitionId) return
-    if (!parseFSMCondition(condition, inputs)) {
+    const parsed = parseFSMCondition(condition, inputs)
+    if (!parsed) {
       setConditionError(true)
       return
     }
-    updateTransition(transitionId, {
-      condition: condition.trim() || '1',
-      mealyOutputs,
-    })
+    const expression = condition.trim() || '1'
+    if (transitionId) updateTransition(transitionId, { condition: expression, mealyOutputs })
+    if (draft) addTransition(draft.fromState, draft.toState, expression, mealyOutputs)
     onClose()
   }
 
@@ -60,7 +65,7 @@ export default function EditTransitionModal({ transitionId, onClose }: EditTrans
       <div className="bg-surface border border-border-theme rounded-lg shadow-xl w-full max-w-sm p-5 font-mono">
         <div className="flex items-center justify-between border-b border-border-theme pb-3 mb-4">
           <div>
-            <h2 className="text-sm font-bold text-text-primary">Edit Transition</h2>
+            <h2 className="text-sm font-bold text-text-primary">{draft ? 'Add Transition' : 'Edit Transition'}</h2>
             <p className="text-[10px] text-text-secondary mt-0.5">
               {fromState?.name ?? 'S?'} &rarr; {toState?.name ?? 'S?'}
             </p>
@@ -80,11 +85,13 @@ export default function EditTransitionModal({ transitionId, onClose }: EditTrans
               <span className="text-[10px] text-neutral-500">e.g. X=1, !X, or 1</span>
             </div>
             <input
+              aria-label="Condition expression"
               value={condition}
               onChange={(e) => setCondition(e.target.value)}
               placeholder="e.g. X=1"
               className="w-full h-8 px-2.5 text-xs bg-bg border border-border-theme rounded focus:border-[#4F6EF7] outline-none text-text-primary"
             />
+            {shadowed && <p className="mt-2 text-xs text-amber-500">An earlier Always transition has priority. Edit its condition to make this branch reachable.</p>}
             {conditionError && <p role="alert" className="mt-1 text-xs text-red-400">Use defined inputs and conditions such as X=1, !X, or X &amp; !Y.</p>}
             {/* Quick condition chips for active inputs */}
             {inputs.length > 0 && (
@@ -152,6 +159,7 @@ export default function EditTransitionModal({ transitionId, onClose }: EditTrans
         </div>
 
         <div className="flex items-center justify-between mt-6 pt-3 border-t border-border-theme">
+          {transition && (
           <button
             type="button"
             onClick={handleDelete}
@@ -160,7 +168,8 @@ export default function EditTransitionModal({ transitionId, onClose }: EditTrans
             <Trash2 size={14} />
             Delete
           </button>
-          <div className="flex items-center gap-2">
+          )}
+          <div className="ml-auto flex items-center gap-2">
             <button
               type="button"
               onClick={onClose}

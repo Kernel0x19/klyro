@@ -1,5 +1,5 @@
 'use client'
-import React, { useMemo, useState, useCallback } from 'react'
+import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react'
 import {
   ReactFlow,
   Background,
@@ -13,6 +13,8 @@ import {
   type OnDelete,
   MarkerType,
   ConnectionMode,
+  useReactFlow,
+  useStore,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useFSMStore } from '@/stores/useFSMStore'
@@ -20,7 +22,7 @@ import StateNode from './StateNode'
 import TransitionEdge from './TransitionEdge'
 import EditStateModal from './EditStateModal'
 import EditTransitionModal from './EditTransitionModal'
-import { getOptimalEdgeRouting } from '@/lib/fsm/fsmLayout'
+import { transitionGeometry } from '@/lib/fsm/fsmLayout'
 
 function updateSelection(previous: Set<string>, changes: (NodeChange | EdgeChange)[]) {
   const selectionChanges = changes.filter((change) => change.type === 'select' || change.type === 'remove')
@@ -33,15 +35,34 @@ function updateSelection(previous: Set<string>, changes: (NodeChange | EdgeChang
   return next
 }
 
+function DiagramViewport({ nodes }: { nodes: Node[] }) {
+  const { fitBounds } = useReactFlow()
+  const width = useStore((store) => store.width)
+  const height = useStore((store) => store.height)
+  const revision = useFSMStore((store) => store.layoutRevision)
+  const previous = useRef('')
+  useEffect(() => {
+    const key = `${revision}:${width}:${height}`
+    if (!width || !height || !nodes.length || previous.current === key) return
+    previous.current = key
+    const x = Math.min(...nodes.map((node) => node.position.x)) - 40
+    const y = Math.min(...nodes.map((node) => node.position.y)) - 54
+    const right = Math.max(...nodes.map((node) => node.position.x + 96)) + 40
+    const bottom = Math.max(...nodes.map((node) => node.position.y + 96)) + 40
+    void fitBounds({ x, y, width: right - x, height: bottom - y }, { padding: 0.1 })
+  }, [fitBounds, height, nodes, revision, width])
+  return null
+}
+
 export default function FSMDiagramCanvas({ showLabel }: { showLabel: boolean }) {
   const states = useFSMStore((s) => s.states)
   const transitions = useFSMStore((s) => s.transitions)
   const encodings = useFSMStore((s) => s.encodings)
   const moveState = useFSMStore((s) => s.moveState)
   const removeElements = useFSMStore((s) => s.removeElements)
-  const addTransition = useFSMStore((s) => s.addTransition)
 
   const [editStateId, setEditStateId] = useState<string | null>(null)
+  const [draft, setDraft] = useState<{ fromState: string; toState: string } | null>(null)
   const [editTransitionId, setEditTransitionId] = useState<string | null>(null)
   const [selectedStates, setSelectedStates] = useState(() => new Set<string>())
   const [selectedTransitions, setSelectedTransitions] = useState(() => new Set<string>())
@@ -71,66 +92,34 @@ export default function FSMDiagramCanvas({ showLabel }: { showLabel: boolean }) 
 
   // Map FSM transitions to ReactFlow edges with symmetrical arc calculation
   const edges: Edge[] = useMemo(() => {
-    let cx = 380
-    let cy = 260
-    if (states.length > 0) {
-      cx = states.reduce((acc, s) => acc + s.x + 48, 0) / states.length
-      cy = states.reduce((acc, s) => acc + s.y + 48, 0) / states.length
+    const center = states.reduce((point, state) => ({
+      x: point.x + (state.x + 48) / states.length,
+      y: point.y + (state.y + 48) / states.length,
+    }), { x: 0, y: 0 })
+    const stateMap = new Map(states.map((state) => [state.id, state]))
+    const byPair = new Map<string, string[]>()
+    for (const transition of transitions) {
+      const key = JSON.stringify([transition.fromState, transition.toState])
+      const group = byPair.get(key) ?? []
+      group.push(transition.id)
+      byPair.set(key, group)
     }
-
-    const stateMap = new Map(states.map((s) => [s.id, s]))
-
-    return transitions.map((t) => {
-      const fromS = stateMap.get(t.fromState)
-      const toS = stateMap.get(t.toState)
-
-      if (!fromS || !toS) {
-        return {
-          id: t.id,
-          source: t.fromState,
-          target: t.toState,
-          type: 'transitionEdge',
-          selected: selectedTransitions.has(t.id),
-          data: {
-            condition: t.condition,
-            mealyOutputs: t.mealyOutputs,
-            onEdit: (id: string) => setEditTransitionId(id),
-          },
-        }
-      }
-
-      const hasMutual = transitions.some(
-        (other) =>
-          other.id !== t.id &&
-          ((other.fromState === t.toState && other.toState === t.fromState) ||
-            (other.fromState === t.fromState && other.toState === t.toState))
-      )
-
-      const routing = getOptimalEdgeRouting(fromS, toS, hasMutual, cx, cy)
-
-      return {
-        id: t.id,
-        source: t.fromState,
-        target: t.toState,
-        sourceHandle: routing.sourceHandle,
-        targetHandle: routing.targetHandle,
-        type: 'transitionEdge',
-        selected: selectedTransitions.has(t.id),
-        markerEnd: {
-          type: MarkerType.ArrowClosed,
-          color: '#4F6EF7',
-          width: 14,
-          height: 14,
-        },
-        data: {
-          condition: t.condition,
-          mealyOutputs: t.mealyOutputs,
-          curveOffset: routing.curveOffset,
-          isSelfLoop: routing.isSelfLoop,
-          loopDirection: routing.loopDirection,
-          onEdit: (id: string) => setEditTransitionId(id),
-        },
-      }
+    return transitions.flatMap((transition): Edge[] => {
+      const { id, fromState, toState, condition, mealyOutputs } = transition
+      const from = stateMap.get(fromState)
+      const to = stateMap.get(toState)
+      if (!from || !to) return []
+      const group = byPair.get(JSON.stringify([fromState, toState])) ?? []
+      const index = group.indexOf(id)
+      const loop = fromState === toState
+      const reverse = byPair.has(JSON.stringify([toState, fromState]))
+      const lane = loop ? index : reverse ? 36 + 46 * index : (index - (group.length - 1) / 2) * 48
+      return [{
+        id, source: fromState, target: toState, sourceHandle: 'right', targetHandle: 'left-in',
+        type: 'transitionEdge', selected: selectedTransitions.has(id),
+        markerEnd: { type: MarkerType.ArrowClosed, color: '#4F6EF7', width: 14, height: 14 },
+        data: { condition, mealyOutputs, geometry: transitionGeometry(from, to, center, lane, loop), onEdit: setEditTransitionId },
+      }]
     })
   }, [transitions, states, selectedTransitions])
 
@@ -150,14 +139,9 @@ export default function FSMDiagramCanvas({ showLabel }: { showLabel: boolean }) 
     setSelectedTransitions((previous) => updateSelection(previous, changes))
   }, [])
 
-  const onConnect = useCallback(
-    (params: Connection) => {
-      if (params.source && params.target) {
-        addTransition(params.source, params.target, '1', {})
-      }
-    },
-    [addTransition]
-  )
+  const onConnect = useCallback(({ source, target }: Connection) => {
+    if (source && target) setDraft({ fromState: source, toState: target })
+  }, [])
 
   const onDelete = useCallback<OnDelete>(({ nodes, edges }) => {
     removeElements(nodes.map((node) => node.id), edges.map((edge) => edge.id))
@@ -176,13 +160,12 @@ export default function FSMDiagramCanvas({ showLabel }: { showLabel: boolean }) 
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onDelete={onDelete}
-        fitView
-        fitViewOptions={{ padding: 0.3 }}
         minZoom={0.2}
         maxZoom={2.5}
         deleteKeyCode={['Backspace', 'Delete']}
         proOptions={{ hideAttribution: true }}
       >
+        <DiagramViewport nodes={nodes} />
         <Background color="var(--grid-line)" gap={20} size={1} />
         <Controls className="!bg-surface !border-border-theme !rounded !shadow-md" />
         {states.length > 1 && (
@@ -201,10 +184,11 @@ export default function FSMDiagramCanvas({ showLabel }: { showLabel: boolean }) 
       )}
 
       {/* Edit Transition Modal */}
-      {editTransitionId && (
+      {(editTransitionId || draft) && (
         <EditTransitionModal
           transitionId={editTransitionId}
-          onClose={() => setEditTransitionId(null)}
+          draft={draft}
+          onClose={() => { setDraft(null); setEditTransitionId(null) }}
         />
       )}
     </div>

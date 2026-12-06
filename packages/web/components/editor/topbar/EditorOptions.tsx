@@ -212,8 +212,9 @@ export default function EditorActions({
               <div className="px-4 py-2.5 flex items-center justify-between border-b border-neutral-200 dark:border-neutral-700/60">
                 <span className="text-sm font-medium text-neutral-800 dark:text-white">Theme</span>
                 <button
+                  type="button"
                   onClick={toggleTheme}
-                  className="flex items-center gap-1.5 px-2.5 py-1 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 border border-neutral-300 dark:border-neutral-700/60 rounded-md text-xs font-medium text-neutral-800 dark:text-white transition-colors duration-150 cursor-pointer"
+                  className="flex items-center gap-1.5 px-2.5 py-1 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 border border-neutral-300 dark:border-neutral-700/60 rounded-md text-xs font-medium text-neutral-800 dark:text-white cursor-pointer"
                 >
                   {theme === 'dark' ? <><Sun size={12} /> Light</> : <><Moon size={12} /> Dark</>}
                 </button>

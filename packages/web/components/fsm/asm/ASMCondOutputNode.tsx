@@ -10,8 +10,8 @@ export default function ASMCondOutputNode({ data }: { data: ASMCondOutputNodeDat
   const outputList = Object.entries(data.outputs ?? {})
 
   return (
-    <div className="relative w-36 py-2 px-3 border-2 border-emerald-500 rounded-2xl bg-surface shadow-md font-mono select-none flex flex-col items-center justify-center">
-      <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider mb-1">
+    <div className="relative h-full w-full py-2 px-3 border-2 border-emerald-500 rounded-2xl bg-surface shadow-md font-mono select-none flex flex-col items-center justify-center">
+      <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-bold uppercase tracking-wider mb-1">
         Conditional Out
       </span>
       {outputList.length > 0 ? (
@@ -28,7 +28,7 @@ export default function ASMCondOutputNode({ data }: { data: ASMCondOutputNodeDat
           ))}
         </div>
       ) : (
-        <span className="text-[10px] text-neutral-500 italic">None</span>
+        <span className="text-[10px] text-text-secondary italic">None</span>
       )}
 
       {/* Connection points: Always visible, non-editable */}
@@ -46,6 +46,10 @@ export default function ASMCondOutputNode({ data }: { data: ASMCondOutputNodeDat
         isConnectable={false}
         className="!w-2.5 !h-2.5 !bg-emerald-500 !border !border-surface shadow-sm cursor-default"
       />
+      <Handle type="target" position={Position.Left} id="left"
+        isConnectable={false} className="!w-2 !h-2 !bg-emerald-500" />
+      <Handle type="target" position={Position.Right} id="right"
+        isConnectable={false} className="!w-2 !h-2 !bg-emerald-500" />
     </div>
   )
 }
