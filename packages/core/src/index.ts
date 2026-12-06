@@ -20,3 +20,11 @@ export { registerAllComponents } from './components/registry/registerAllComponen
 export { eventBus } from './bus/EventBus'
 export type { KlyroEventBus } from './bus/EventBus'
 export type { KlyroBusEvents, BusEventName, BusEventPayload } from './bus/EventTypes'
+
+export { IC_LIBRARY, DATASHEET_URLS, getICDefinition } from './components/ttl/icLibrary'
+export type { ICCategory, ICEntry, ICPin } from './components/ttl/icLibrary'
+export { boardPinKey, CLOCK_PINS, compileBoardNets, findBoardIC, INPUT_SWITCHES, isBoardDriver } from './components/ttl/boardNets'
+export { stepBoardSimulation, toBoardSignal } from './components/ttl/simulationEngine'
+export type { BoardSimulationState } from './components/ttl/simulationEngine'
+export type { ChipState, PinSignals, SignalState } from './components/ttl/boardSignals'
+export * from './pld/program'

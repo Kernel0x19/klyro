@@ -1,4 +1,5 @@
 'use client'
+import type { LogicValue } from '@klyro/core'
 import { useRef, useEffect } from 'react'
 import { useBoardStore } from '@/stores/useBoardStore'
 import { useTheme } from '@/components/hooks/useTheme'
@@ -19,29 +20,29 @@ function sortSignals(a: string, b: string): number {
   const numB = parseFloat(b.split('-')[1] ?? '0')
   return numA - numB
 }
-function buildPaths(samples: boolean[], totalSamples: number) {
+function buildPaths(samples: LogicValue[], totalSamples: number) {
   const high = 5
   const low = 23
   let strokePath = ''
   let fillPath = `M 0 ${low}`
-  let prev: boolean | null = null
+  let prev: number | null = null
   const paddedSamples =
     samples.length < totalSamples
-      ? [...Array(totalSamples - samples.length).fill(false), ...samples]
+      ? [...Array<LogicValue>(totalSamples - samples.length).fill('Z'), ...samples]
       : samples
   for (let i = 0; i < paddedSamples.length; i++) {
     const x = i * SAMPLE_WIDTH
     const xNext = (i + 1) * SAMPLE_WIDTH
     const val = paddedSamples[i]
-    const y = val ? high : low
+    const y = val === 1 ? high : val === 0 ? low : val === 'X' ? 12 : 17
     if (prev === null) {
       strokePath += `M ${x} ${y}`
-    } else if (val !== prev) {
-      strokePath += ` L ${x} ${prev ? high : low} L ${x} ${y}`
+    } else if (y !== prev) {
+      strokePath += ` L ${x} ${prev} L ${x} ${y}`
     }
     strokePath += ` L ${xNext} ${y}`
     fillPath += ` L ${x} ${y} L ${xNext} ${y}`
-    prev = val
+    prev = y
   }
   const totalWidth = paddedSamples.length * SAMPLE_WIDTH
   fillPath += ` L ${totalWidth} ${low} Z`
@@ -169,7 +170,7 @@ export default function WaveformViewer() {
               samples,
               maxSamples
             )
-            const currentVal = paddedSamples[paddedSamples.length - 1] ?? false
+            const currentVal = paddedSamples[paddedSamples.length - 1] ?? 'Z'
             return (
               <div
                 key={label}
@@ -189,12 +190,12 @@ export default function WaveformViewer() {
                 >
                   <span className="truncate">{label}</span>
                   <span
-                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold transition-colors ${currentVal
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold transition-colors ${currentVal === 1
                         ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
                         : 'bg-zinc-500/10 text-zinc-400 border border-zinc-500/20'
                       }`}
                   >
-                    {currentVal ? '1' : '0'}
+                    {currentVal}
                   </span>
                 </div>
                 { }
@@ -226,6 +227,10 @@ export default function WaveformViewer() {
                       strokeWidth={1.75}
                       strokeLinejoin="round"
                     />
+                    {paddedSamples.map((sample, index) => (sample === 'X' || sample === 'Z') && (
+                      <text key={index} x={index * SAMPLE_WIDTH + 10} y={9} textAnchor="middle"
+                        fontSize={9} fill={sample === 'X' ? 'var(--signal-unknown)' : textColor}>{sample}</text>
+                    ))}
                   </svg>
                 </div>
               </div>

@@ -11,6 +11,7 @@
  * - Unsaved changes dirty tracking against snapshots
  */
 
+import type { LogicValue, PldProgram } from '@klyro/core'
 import { create } from 'zustand'
 import { useEditorEdgesStore } from './useEditorEdgesStore'
 import type { ChipState, PinSignals } from '@/lib/simulationEngine'
@@ -24,6 +25,7 @@ export interface ICDefinitionSlot {
   delay: number
   vcc: number
   gnd: number
+  pldProgram?: PldProgram
 }
 
 /** Active canvas interaction mode */
@@ -52,7 +54,7 @@ interface BoardState {
   generatePulse: () => void
   icSlots: ICSlot[]
   selectedSlotId: string | null
-  outputStates: Record<string, boolean>
+  outputStates: Record<string, LogicValue>
   displayValues: [string, string]
   chipStates: Record<string, ChipState>
   setChipStates: (states: Record<string, ChipState>) => void
@@ -67,13 +69,12 @@ interface BoardState {
   removeIC: (slotId: string) => void
   clearSelection: () => void
   resetBoard: () => void
-  setOutputStates: (states: Record<string, boolean>) => void
-  waveformHistory: Record<string, boolean[]>
-  recordWaveform: () => void
+  setOutputStates: (states: Record<string, LogicValue>) => void
+  waveformHistory: Record<string, LogicValue[]>
   recordWaveformSnapshot: (
     inputs: Record<string, boolean>,
     clocks: Record<string, boolean>,
-    outputs: Record<string, boolean>,
+    outputs: Record<string, LogicValue>,
     activeSignals?: string[]
   ) => void
   clearWaveform: () => void
@@ -212,13 +213,14 @@ export const useBoardStore = create<BoardState>((set, get) => ({
           }
         }
       }
-      let value = 0
-      for (let i = 7; i >= 0; i--) {
-        value = (value << 1) | (states[String(i)] ? 1 : 0)
+      function hexDigit(offset: number) {
+        const bits = Array.from({ length: 4 }, (_, index) => states[String(index + offset)] ?? 'Z')
+        if (bits.includes('X')) return 'X'
+        if (bits.includes('Z')) return '–'
+        return bits.reduce<number>((value, bit, index) => value + (bit === 1 ? 1 << index : 0), 0).toString(16).toUpperCase()
       }
-      const hex = value.toString(16).toUpperCase().padStart(2, '0')
-      const digit1 = hex[0] ?? '0'
-      const digit2 = hex[1] ?? '0'
+      const digit1 = hexDigit(4)
+      const digit2 = hexDigit(0)
       const displayDifferent =
         s.displayValues[0] !== digit1 || s.displayValues[1] !== digit2
       if (!isDifferent && !displayDifferent) {
@@ -230,19 +232,6 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       }
     }),
   waveformHistory: {},
-  recordWaveform: () =>
-    set((s) => {
-      const next: Record<string, boolean[]> = { ...s.waveformHistory }
-      for (const [pin, val] of Object.entries(s.inputStates)) {
-        const key = `IN-${pin}`
-        next[key] = [...(next[key] ?? []), val]
-      }
-      for (const [pin, val] of Object.entries(s.outputStates)) {
-        const key = `OUT-${pin}`
-        next[key] = [...(next[key] ?? []), val]
-      }
-      return { waveformHistory: next }
-    }),
   recordWaveformSnapshot: (inputs, clocks, outputs, activeSignals = []) =>
     set((s) => {
       const signalKeys = new Set<string>()
@@ -258,24 +247,22 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       for (const [k, v] of Object.entries(clocks)) {
         if (v) signalKeys.add(`CLK-${k}`)
       }
-      for (const [k, v] of Object.entries(outputs)) {
-        if (v) signalKeys.add(`OUT-${k}`)
-      }
+      for (const k of Object.keys(outputs)) signalKeys.add(`OUT-${k}`)
       if (signalKeys.size === 0) return s
       let maxLen = 0
       for (const samples of Object.values(s.waveformHistory)) {
         if (samples.length > maxLen) maxLen = samples.length
       }
       const MAX_SAMPLES = 80
-      const next: Record<string, boolean[]> = {}
+      const next: Record<string, LogicValue[]> = {}
       for (const key of signalKeys) {
-        let val = false
+        let val: LogicValue = 'Z'
         if (key.startsWith('IN-')) {
-          val = Boolean(inputs[key.slice(3)])
+          val = inputs[key.slice(3)] ? 1 : 0
         } else if (key.startsWith('CLK-')) {
-          val = Boolean(clocks[key.slice(4)])
+          val = clocks[key.slice(4)] ? 1 : 0
         } else if (key.startsWith('OUT-')) {
-          val = Boolean(outputs[key.slice(4)])
+          val = outputs[key.slice(4)] ?? 'Z'
         }
         const existing = s.waveformHistory[key]
         if (existing) {
@@ -284,13 +271,13 @@ export const useBoardStore = create<BoardState>((set, get) => ({
             filled = [
               ...existing,
               ...Array(maxLen - existing.length).fill(
-                existing[existing.length - 1] ?? false
+                existing[existing.length - 1] ?? 'Z'
               ),
             ]
           }
           next[key] = [...filled, val].slice(-MAX_SAMPLES)
         } else {
-          next[key] = [...Array(maxLen).fill(false), val].slice(-MAX_SAMPLES)
+          next[key] = [...Array(maxLen).fill('Z'), val].slice(-MAX_SAMPLES)
         }
       }
       return { waveformHistory: next }

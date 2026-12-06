@@ -82,8 +82,8 @@ describe('K-map to board', () => {
     const slots = synthesis.slots.map(({ slotId, partNumber }) => placeChip(partNumber, slotId))
     for (let minterm = 0; minterm < 2 ** variables.length; minterm++) {
       const switches = Object.fromEntries(variables.map((_, i) => [i, Boolean(minterm & (1 << (variables.length - 1 - i)))]))
-      const output = simulateBoard(synthesis.edges, slots, switches, true).outputStates['0']
-      expect(output, `minterm ${minterm}`).toBe(minterms.includes(minterm))
+      const output = simulateBoard(synthesis.edges, slots, switches, true).outputSignals['0']
+      expect(output, `minterm ${minterm}`).toBe(minterms.includes(minterm) ? 1 : 0)
     }
   })
 })
