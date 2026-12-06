@@ -1,111 +1,77 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { serializeBoardState, type SavedProjectState } from '@/lib/boardStateSerializer'
+import { serializeBoardState } from '@/lib/boardStateSerializer'
 import { createProjectWithBoardState, loadProjectState, saveProjectChanges } from '@/lib/circuitService'
-import { readProjectDraft, writeProjectDraft } from '@/lib/projectState'
-import type { SavedKMapState } from '@/lib/kmap/types'
+import { findProjectDrafts, readProjectDraft, writeProjectDraft } from '@/lib/projectState'
 
-const mock = vi.hoisted(() => ({ from: vi.fn(), abortSignal: vi.fn() }))
+const mock = vi.hoisted(() => ({ from: vi.fn(), abortSignal: vi.fn(), rpc: vi.fn() }))
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => mock }))
 
-const originalBoard = serializeBoardState([], [], { 0: true }, true)
-const nextBoard = serializeBoardState([], [], { 0: false }, false)
-const map: SavedKMapState = { version: '1.0', variables: 2, variableNames: ['A', 'B'], cellValues: [1, 0, 0, 0] }
-const changedMap: SavedKMapState = { ...map, cellValues: [1, 0, 1, 0] }
-
-let row: { board_state: SavedProjectState; last_edited: string } | null
-let readError: string | null
-let beforeUpdate: (() => void) | undefined
-let updateCount: number
+const original = serializeBoardState([], [], { 0: true }, true)
+const edited = serializeBoardState([], [], { 0: false }, true)
 
 beforeEach(() => {
-  row = { board_state: { ...originalBoard, kmap: map }, last_edited: '2026-12-05T12:00:00.000Z' }
-  readError = null
-  beforeUpdate = undefined
-  updateCount = 0
   mock.from.mockReturnValue({
     select() {
       return {
         eq() { return this },
         abortSignal(signal: AbortSignal) { mock.abortSignal(signal); return this },
-        maybeSingle: async () => ({ data: readError ? null : row, error: readError ? { message: readError } : null }),
-      }
-    },
-    update(update: NonNullable<typeof row>) {
-      let expected: string
-      return {
-        eq(column: string, value: string) {
-          if (column === 'last_edited') expected = value
-          return this
-        },
-        select() { return this },
-        async maybeSingle() {
-          updateCount++
-          beforeUpdate?.()
-          beforeUpdate = undefined
-          if (row?.last_edited !== expected) return { data: null, error: null }
-          row = update
-          return { data: { project_id: 'p' }, error: null }
-        },
+        maybeSingle: async () => ({ data: { board_state: original }, error: null }),
       }
     },
   })
-  const storage = new Map<string, string>()
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => storage.get(key) ?? null,
-    setItem: (key: string, value: string) => storage.set(key, value),
-    removeItem: (key: string) => storage.delete(key),
+  const storage: Record<string, string> = {}
+  Object.defineProperties(storage, {
+    getItem: { value: (key: string) => storage[key] ?? null },
+    setItem: { value: (key: string, value: string) => { storage[key] = value } },
+    removeItem: { value: (key: string) => { delete storage[key] } },
   })
+  vi.stubGlobal('localStorage', storage)
 })
 
 describe('project saves', () => {
-  it('passes the editor cancellation signal through to the project read', async () => {
+  it('passes cancellation through to a project read', async () => {
     const controller = new AbortController()
-    expect(await loadProjectState('p', 'user', controller.signal)).toEqual({ data: row?.board_state, error: null })
+    expect(await loadProjectState('p', 'user', controller.signal)).toEqual({ data: original, error: null })
     expect(mock.abortSignal).toHaveBeenCalledWith(controller.signal)
   })
 
-  it('preserves the K-map on a board save and the board on a K-map save', async () => {
-    expect(await saveProjectChanges('p', 'user', { board: { base: originalBoard, value: nextBoard } })).toEqual({ error: null })
-    expect(row?.board_state).toEqual({ ...nextBoard, kmap: map })
-    expect(await saveProjectChanges('p', 'user', { kmap: { base: map, value: changedMap } })).toEqual({ error: null })
-    expect(row?.board_state).toEqual({ ...nextBoard, kmap: changedMap })
+  it('sends dirty sections and returns the server conflict baseline', async () => {
+    mock.rpc.mockResolvedValueOnce({ data: { status: 'conflict', sections: { board: original } }, error: null })
+    const changes = { board: { base: null, value: edited } }
+    expect(await saveProjectChanges('p', changes)).toMatchObject({ conflict: { board: original } })
+    expect(mock.rpc).toHaveBeenCalledWith('klyro_save_project_sections', { target_project_id: 'p', changes })
   })
 
-  it('retries unrelated concurrent writes and preserves both module changes', async () => {
-    beforeUpdate = () => {
-      row = { board_state: { ...originalBoard, kmap: changedMap }, last_edited: '2026-12-05T12:00:00.001Z' }
-    }
-    expect(await saveProjectChanges('p', 'user', { board: { base: originalBoard, value: nextBoard } })).toEqual({ error: null })
-    expect(updateCount).toBe(2)
-    expect(row?.board_state).toEqual({ ...nextBoard, kmap: changedMap })
+  it('reports a missing row or a database error without claiming success', async () => {
+    mock.rpc.mockResolvedValueOnce({ data: { status: 'missing' }, error: null })
+    mock.rpc.mockResolvedValueOnce({ data: null, error: { message: 'Database unavailable' } })
+    expect(await saveProjectChanges('p', {})).toMatchObject({ error: expect.stringContaining('no longer exists') })
+    expect(await saveProjectChanges('p', {})).toEqual({ error: 'Database unavailable' })
   })
 
-  it('does not report success after a deletion race', async () => {
-    beforeUpdate = () => { row = null }
-    expect(await saveProjectChanges('p', 'user', { board: { base: originalBoard, value: nextBoard } })).toMatchObject({ error: expect.stringContaining('no longer exists') })
-    expect(row).toBeNull()
+  it('reports a missing project save migration distinctly from a conflict', async () => {
+    mock.rpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } })
+    expect(await saveProjectChanges('p', {})).toEqual({
+      error: 'Cloud save is unavailable. Apply the project-save migration in Supabase, then try again.',
+    })
   })
 
-  it('detects concurrent writes to the same module and skips writes after a read error', async () => {
-    const differentBoard = serializeBoardState([], [], { 1: true }, false)
-    beforeUpdate = () => {
-      row = { board_state: { ...differentBoard, kmap: map }, last_edited: '2026-12-05T12:00:00.001Z' }
-    }
-    expect(await saveProjectChanges('p', 'user', { board: { base: originalBoard, value: nextBoard } })).toMatchObject({ conflict: true })
-    expect(updateCount).toBe(1)
-    readError = 'Database unavailable'
-    expect(await saveProjectChanges('p', 'user', { kmap: { base: map, value: changedMap } })).toEqual({ error: readError })
-    expect(updateCount).toBe(1)
-    expect(row?.board_state).toEqual({ ...differentBoard, kmap: map })
+  it('stores independent drafts for tabs and owners', () => {
+    const first = { board: { base: null, value: original } }
+    const second = { board: { base: null, value: edited } }
+    writeProjectDraft('p', 'user', first, 'tab1')
+    writeProjectDraft('p', 'user', second, 'tab2')
+    expect(readProjectDraft('p', 'user', 'tab1')).toEqual(first)
+    expect(findProjectDrafts('p', 'user', 'tab1')).toEqual([{ id: 'tab2', changes: second }])
+    expect(findProjectDrafts('p', 'other', 'tab1')).toEqual([])
+    writeProjectDraft('p', 'user', {}, 'tab1')
+    expect(readProjectDraft('p', 'user', 'tab2')).toEqual(second)
   })
 
-  it('stores a guest synthesis under its new project ID and isolates drafts by owner', async () => {
-    const old = { board: { base: null, value: originalBoard } }
-    writeProjectDraft('old', undefined, old)
-    const result = await createProjectWithBoardState(undefined, 'Synthesized', nextBoard)
+  it('stores a new guest lab as an isolated project draft', async () => {
+    const result = await createProjectWithBoardState(undefined, 'Example', edited)
     expect(result.error).toBeNull()
-    expect(readProjectDraft(result.projectId).board?.value).toEqual(nextBoard)
-    expect(readProjectDraft('old')).toEqual(old)
+    expect(readProjectDraft(result.projectId).board?.value).toEqual(edited)
     expect(readProjectDraft(result.projectId, 'user')).toEqual({})
   })
 })

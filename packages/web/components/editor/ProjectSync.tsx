@@ -10,11 +10,15 @@ import { deserializeBoardState, serializeBoardState } from '@/lib/boardStateSeri
 import {
   applyProjectChanges,
   getProjectSections,
+  getDraftSession,
+  createProjectId,
+  findProjectDrafts,
   projectFingerprint,
   readProjectDraft,
   writeProjectDraft,
   PROJECT_SECTIONS,
   type ProjectChanges,
+  type NullableSections,
   type ProjectSections,
 } from '@/lib/projectState'
 
@@ -78,6 +82,8 @@ export default function ProjectSync({ projectId, userId, children }: {
   const [ready, setReady] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [draftAvailable, setDraftAvailable] = useState(false)
+  const [otherDrafts, setOtherDrafts] = useState<string[]>([])
+  const [recoveryId, setRecoveryId] = useState<string | null>(null)
   const [offline, setOffline] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [isDirty, setDirty] = useState(false)
@@ -92,6 +98,8 @@ export default function ProjectSync({ projectId, userId, children }: {
 
   useEffect(() => {
     let stopped = false
+    const sessionId = getDraftSession()
+    let conflictBase: Partial<NullableSections> | undefined
     const controller = new AbortController()
     const syncUserId = offline ? undefined : userId
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -99,6 +107,10 @@ export default function ProjectSync({ projectId, userId, children }: {
     let draftWriteFailed = false
     let pending: ProjectChanges = {}
     let inFlight: ProjectChanges | null = null
+    function refreshOtherDrafts() {
+      setOtherDrafts(findProjectDrafts(projectId, userId, sessionId).map(({ id }) => id))
+    }
+    window.addEventListener('storage', refreshOtherDrafts)
 
     function preventUnsavedExit(event: BeforeUnloadEvent) {
       if (draftWriteFailed && Object.keys(pending).length > 0) event.preventDefault()
@@ -107,7 +119,11 @@ export default function ProjectSync({ projectId, userId, children }: {
     async function initialize() {
       const remote = syncUserId ? await loadProjectState(projectId, syncUserId, controller.signal) : { data: null, error: null }
       if (stopped) return
-      const draft = readProjectDraft(projectId, userId)
+      const own = readProjectDraft(projectId, userId, sessionId)
+      const legacy = readProjectDraft(projectId, userId)
+      const draft = recoveryId ? readProjectDraft(projectId, userId, recoveryId)
+        : Object.keys(own).length ? own : legacy
+      refreshOtherDrafts()
       setDraftAvailable(Object.keys(draft).length > 0)
       if (remote.error) {
         setLoadError(remote.error)
@@ -151,7 +167,7 @@ export default function ProjectSync({ projectId, userId, children }: {
         const changedSincePrevious = projectFingerprint(next) !== projectFingerprint(pending)
         pending = next
         const hasChanges = Object.keys(next).length > 0
-        draftWriteFailed = !writeProjectDraft(projectId, userId, pending) && hasChanges
+        draftWriteFailed = !writeProjectDraft(projectId, userId, pending, sessionId) && hasChanges
         setDirty(hasChanges && (Boolean(syncUserId) || draftWriteFailed))
         if (draftWriteFailed) {
           setStatus({
@@ -179,25 +195,23 @@ export default function ProjectSync({ projectId, userId, children }: {
           return
         }
 
-        const sending = pending
+        const sending = structuredClone(pending)
+        if (replace && conflictBase) {
+          if (sending.board && conflictBase.board !== undefined) sending.board.base = conflictBase.board
+          if (sending.kmap && conflictBase.kmap !== undefined) sending.kmap.base = conflictBase.kmap
+          if (sending.fsm && conflictBase.fsm !== undefined) sending.fsm.base = conflictBase.fsm
+        }
         inFlight = sending
         setStatus({ state: 'saving' })
         try {
-          if (replace) {
-            const latest = await loadProjectState(projectId, syncUserId, controller.signal)
-            if (stopped) return
-            if (latest.error) throw new Error(latest.error)
-            const current = getProjectSections(latest.data)
-            if (sending.board) sending.board.base = current.board
-            if (sending.kmap) sending.kmap.base = current.kmap
-            if (sending.fsm) sending.fsm.base = current.fsm
-          }
-          const result = await saveProjectChanges(projectId, syncUserId, sending)
+          const result = await saveProjectChanges(projectId, sending)
           if (stopped) return
           if (result.error) {
-            setStatus({ state: 'error', message: result.error, conflict: result.conflict })
+            conflictBase = result.conflict
+            setStatus({ state: 'error', message: result.error, conflict: Boolean(conflictBase) })
             return
           }
+          conflictBase = undefined
           if (sending.board) expected.board = sending.board.value
           if (sending.kmap) expected.kmap = sending.kmap.value
           if (sending.fsm) expected.fsm = sending.fsm.value
@@ -220,6 +234,9 @@ export default function ProjectSync({ projectId, userId, children }: {
 
       saveRef.current = (replace) => void save(replace)
       updateDraft(true)
+      if (!draftWriteFailed && !recoveryId && !Object.keys(own).length && Object.keys(legacy).length) {
+        writeProjectDraft(projectId, userId, {})
+      }
       unsubscribe = watchWorkspace(() => updateDraft(true))
       window.addEventListener('beforeunload', preventUnsavedExit)
       setReady(true)
@@ -227,7 +244,7 @@ export default function ProjectSync({ projectId, userId, children }: {
 
     void initialize().catch(() => {
       if (stopped) return
-      setDraftAvailable(Object.keys(readProjectDraft(projectId, userId)).length > 0)
+      setDraftAvailable(Object.keys(readProjectDraft(projectId, userId, sessionId)).length > 0)
       setLoadError('Could not load this project.')
     })
     return () => {
@@ -235,16 +252,27 @@ export default function ProjectSync({ projectId, userId, children }: {
       controller.abort()
       clearTimeout(timer)
       unsubscribe.forEach((stop) => stop())
+      window.removeEventListener('storage', refreshOtherDrafts)
       window.removeEventListener('beforeunload', preventUnsavedExit)
       saveRef.current = () => {}
     }
-  }, [projectId, userId, attempt, offline])
+  }, [projectId, userId, attempt, offline, recoveryId])
 
-  function reopen(useDraft: boolean) {
+  function reopen(useDraft: boolean, draftId: string | null = null) {
+    if (draftId && draftId !== recoveryId) {
+      const current = readProjectDraft(projectId, userId, getDraftSession())
+      if (Object.keys(current).length && !writeProjectDraft(projectId, userId, current, createProjectId())) {
+        const message = 'Could not preserve the current draft in this browser. Save it before opening another draft.'
+        if (ready) setStatus({ state: 'error', message })
+        else setLoadError(message)
+        return
+      }
+    }
     setReady(false)
     setLoadError(null)
     setStatus({ state: 'idle' })
     setOffline(useDraft)
+    setRecoveryId(draftId)
     setAttempt((count) => count + 1)
   }
 
@@ -253,9 +281,10 @@ export default function ProjectSync({ projectId, userId, children }: {
       <div className="grid h-screen place-content-center gap-3 bg-bg p-6 text-center text-text-primary">
         <p role={loadError ? 'alert' : 'status'}>{loadError ?? 'Loading project…'}</p>
         {loadError && (
-          <div className="flex justify-center gap-4">
+          <div className="flex flex-wrap justify-center gap-4">
             <button className="underline" onClick={() => reopen(false)}>Retry</button>
-            {draftAvailable && <button className="underline" onClick={() => reopen(true)}>Open local draft</button>}
+            {draftAvailable && <button className="underline" onClick={() => reopen(true, recoveryId)}>Open local draft</button>}
+            {otherDrafts.map((id, index) => <button key={id} className="underline" onClick={() => reopen(true, id)}>Open draft {index + 1} from another tab</button>)}
           </div>
         )}
       </div>
@@ -270,6 +299,16 @@ export default function ProjectSync({ projectId, userId, children }: {
             <span>Working from a local draft. Only sections available in this browser are shown.</span>
             <button className="underline disabled:opacity-50" disabled={isDirty} onClick={() => reopen(false)}>Reconnect</button>
           </div>
+        )}
+        {!offline && otherDrafts.length > 0 && (
+          <details className="relative border-b border-border-theme bg-surface px-4 py-1 text-sm">
+            <summary className="cursor-pointer">Drafts from other tabs</summary>
+            <div className="flex flex-wrap gap-3 py-1">
+              {otherDrafts.map((id, index) => <button key={id} className="underline" onClick={() => {
+                if (!isDirty || window.confirm('Open a copy of this draft in this tab?')) reopen(false, id)
+              }}>Open draft {index + 1}</button>)}
+            </div>
+          </details>
         )}
         {children}
       </div>

@@ -8,7 +8,7 @@ export interface ProjectSections {
   fsm: SavedFSMState
 }
 
-type NullableSections = { [Section in keyof ProjectSections]: ProjectSections[Section] | null }
+export type NullableSections = { [Section in keyof ProjectSections]: ProjectSections[Section] | null }
 export type ProjectChanges = {
   [Section in keyof ProjectSections]?: { base: NullableSections[Section]; value: ProjectSections[Section] }
 }
@@ -23,14 +23,6 @@ export function getProjectSections(project: SavedProjectState | null): NullableS
     ? { version: version ?? '0.1.0', icSlots, edges, inputStates: inputStates ?? {}, isPowerOn: isPowerOn ?? true }
     : null
   return { board, kmap: kmap ?? null, fsm: fsm ?? null }
-}
-
-export function combineProjectSections(sections: NullableSections): SavedProjectState {
-  return {
-    ...sections.board,
-    ...(sections.kmap ? { kmap: sections.kmap } : {}),
-    ...(sections.fsm ? { fsm: sections.fsm } : {}),
-  }
 }
 
 /** JSONB may return object fields in a different order than the local snapshot. */
@@ -49,21 +41,12 @@ export function applyProjectChanges(sections: NullableSections, changes: Project
   }
 }
 
-export function checkProjectConflicts(sections: NullableSections, changes: ProjectChanges) {
-  return PROJECT_SECTIONS.filter((name) => {
-    const change = changes[name]
-    if (!change) return false
-    const latest = projectFingerprint(sections[name])
-    return latest !== projectFingerprint(change.base) && latest !== projectFingerprint(change.value)
-  })
+export function projectDraftKey(projectId: string, userId?: string, sessionId?: string) {
+  return `klyro-draft-v1:${userId ?? 'guest'}:${projectId}${sessionId ? `:${sessionId}` : ''}`
 }
 
-export function projectDraftKey(projectId: string, userId?: string) {
-  return `klyro-draft-v1:${userId ?? 'guest'}:${projectId}`
-}
-
-export function readProjectDraft(projectId: string, userId?: string): ProjectChanges {
-  const key = projectDraftKey(projectId, userId)
+export function readProjectDraft(projectId: string, userId?: string, sessionId?: string): ProjectChanges {
+  const key = projectDraftKey(projectId, userId, sessionId)
   const temporary = temporaryDrafts.get(key)
   if (temporary) return temporary
   try {
@@ -81,8 +64,8 @@ export function readProjectDraft(projectId: string, userId?: string): ProjectCha
   }
 }
 
-export function writeProjectDraft(projectId: string, userId: string | undefined, changes: ProjectChanges) {
-  const key = projectDraftKey(projectId, userId)
+export function writeProjectDraft(projectId: string, userId: string | undefined, changes: ProjectChanges, sessionId?: string) {
+  const key = projectDraftKey(projectId, userId, sessionId)
   try {
     if (Object.keys(changes).length === 0) localStorage.removeItem(key)
     else localStorage.setItem(key, JSON.stringify(changes))
@@ -96,4 +79,32 @@ export function writeProjectDraft(projectId: string, userId: string | undefined,
 
 export function createProjectId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+
+let draftSession: string | undefined
+
+export function getDraftSession() {
+  if (draftSession) return draftSession
+  draftSession = createProjectId()
+  try {
+    const previous = sessionStorage.getItem('klyro-editor-session')
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+    if (previous && navigation?.type === 'reload') draftSession = previous
+    sessionStorage.setItem('klyro-editor-session', draftSession)
+  } catch {
+    // In-memory drafts still work when browser storage is blocked.
+  }
+  return draftSession
+}
+
+export function findProjectDrafts(projectId: string, userId: string | undefined, sessionId: string) {
+  const prefix = projectDraftKey(projectId, userId) + ':'
+  try {
+    return Object.keys(localStorage).filter((key) => key.startsWith(prefix) && key !== prefix + sessionId)
+      .map((key) => ({ id: key.slice(prefix.length), changes: readProjectDraft(projectId, userId, key.slice(prefix.length)) }))
+      .filter(({ changes }) => Object.keys(changes).length > 0)
+  } catch {
+    return []
+  }
 }

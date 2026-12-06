@@ -59,3 +59,12 @@ it('removes avatar files before the database transaction and confirms only after
   expect(mock.remove.mock.invocationCallOrder[0]).toBeLessThan(mock.rpc.mock.invocationCallOrder[1]!)
   expect(mock.email.mock.invocationCallOrder[0]).toBeGreaterThan(mock.rpc.mock.invocationCallOrder[1]!)
 })
+
+it('allows retry after Storage cleanup fails without deleting database rows first', async () => {
+  mock.remove.mockResolvedValueOnce({ error: { message: 'temporary Storage failure' } })
+  expect((await POST()).status).toBe(500)
+  expect(mock.rpc).toHaveBeenCalledOnce()
+  expect(mock.email).not.toHaveBeenCalled()
+  expect((await POST()).status).toBe(200)
+  expect(mock.email).toHaveBeenCalledOnce()
+})
