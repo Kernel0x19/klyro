@@ -1,5 +1,7 @@
 'use client'
 
+import { createPldProgram, validatePldProgram } from '@klyro/core'
+import { usePldStore } from '@/stores/usePldStore'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useBoardStore } from '@/stores/useBoardStore'
 import { useEditorEdgesStore } from '@/stores/useEditorEdgesStore'
@@ -44,6 +46,7 @@ function captureWorkspace(): ProjectSections {
     board: serializeBoardState(icSlots, useEditorEdgesStore.getState().edges, inputStates, isPowerOn),
     kmap: useKMapStore.getState().toSnapshot(),
     fsm: { states, transitions, inputs, outputs, machineType, encoding, inputValues, viewMode },
+    pld: usePldStore.getState().program,
   }
 }
 
@@ -55,10 +58,12 @@ function loadWorkspace(sections: ReturnType<typeof getProjectSections>) {
   }
   if (sections.kmap) useKMapStore.getState().loadSnapshot(sections.kmap)
   if (sections.fsm) useFSMStore.getState().loadSnapshot(sections.fsm)
+  if (sections.pld && !validatePldProgram(sections.pld)) usePldStore.getState().setProgram(sections.pld)
 }
 
 function watchWorkspace(onChange: () => void) {
   return [
+    usePldStore.subscribe((next, previous) => { if (next.program !== previous.program) onChange() }),
     useBoardStore.subscribe((next, previous) => {
       if (next.icSlots !== previous.icSlots || next.inputStates !== previous.inputStates || next.isPowerOn !== previous.isPowerOn) onChange()
     }),
@@ -130,7 +135,7 @@ export default function ProjectSync({ projectId, userId, children }: {
         return
       }
       const remoteSections = offline
-        ? { board: draft.board?.base ?? null, kmap: draft.kmap?.base ?? null, fsm: draft.fsm?.base ?? null }
+        ? { board: draft.board?.base ?? null, kmap: draft.kmap?.base ?? null, fsm: draft.fsm?.base ?? null, pld: draft.pld?.base ?? null }
         : getProjectSections(remote.data)
       const expected = { ...remoteSections }
       for (const name of PROJECT_SECTIONS) {
@@ -141,13 +146,15 @@ export default function ProjectSync({ projectId, userId, children }: {
       if (draft.board) expected.board = draft.board.base
       if (draft.kmap) expected.kmap = draft.kmap.base
       if (draft.fsm) expected.fsm = draft.fsm.base
+      if (draft.pld) expected.pld = draft.pld.base
 
       useBoardStore.getState().resetBoard()
       useKMapStore.getState().resetProject()
       useFSMStore.getState().reset()
+      usePldStore.getState().setProgram(createPldProgram())
       loadWorkspace(remoteSections)
       let baseline = captureWorkspace()
-      loadWorkspace(applyProjectChanges({ board: null, kmap: null, fsm: null }, draft))
+      loadWorkspace(applyProjectChanges({ board: null, kmap: null, fsm: null, pld: null }, draft))
       const edgeHistory = useEditorEdgesStore.temporal.getState()
       edgeHistory.clear()
       useEditorEdgesStore.getState().setHoveredEdgeId(null)
@@ -160,6 +167,8 @@ export default function ProjectSync({ projectId, userId, children }: {
           ? { kmap: { base: expected.kmap, value: current.kmap } } : {}),
         ...(inFlight?.fsm || projectFingerprint(current.fsm) !== projectFingerprint(baseline.fsm)
           ? { fsm: { base: expected.fsm, value: current.fsm } } : {}),
+        ...(inFlight?.pld || projectFingerprint(current.pld) !== projectFingerprint(baseline.pld)
+          ? { pld: { base: expected.pld, value: current.pld } } : {}),
       })
 
       function updateDraft(schedule: boolean) {
@@ -200,6 +209,7 @@ export default function ProjectSync({ projectId, userId, children }: {
           if (sending.board && conflictBase.board !== undefined) sending.board.base = conflictBase.board
           if (sending.kmap && conflictBase.kmap !== undefined) sending.kmap.base = conflictBase.kmap
           if (sending.fsm && conflictBase.fsm !== undefined) sending.fsm.base = conflictBase.fsm
+          if (sending.pld && conflictBase.pld !== undefined) sending.pld.base = conflictBase.pld
         }
         inFlight = sending
         setStatus({ state: 'saving' })
@@ -215,10 +225,12 @@ export default function ProjectSync({ projectId, userId, children }: {
           if (sending.board) expected.board = sending.board.value
           if (sending.kmap) expected.kmap = sending.kmap.value
           if (sending.fsm) expected.fsm = sending.fsm.value
+          if (sending.pld) expected.pld = sending.pld.value
           baseline = {
             board: sending.board?.value ?? baseline.board,
             kmap: sending.kmap?.value ?? baseline.kmap,
             fsm: sending.fsm?.value ?? baseline.fsm,
+            pld: sending.pld?.value ?? baseline.pld,
           }
           inFlight = null
           const remaining = changes(captureWorkspace())

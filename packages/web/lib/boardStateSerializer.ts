@@ -10,6 +10,7 @@
  * - Safe migration and fallback defaulting to 5 standard socket bays for legacy saves
  */
 
+import type { PldProgram } from '@klyro/core'
 import type { Edge } from '@xyflow/react'
 import type { ICSlot } from '@/stores/useBoardStore'
 import type { SavedKMapState } from '@/lib/kmap/types'
@@ -36,6 +37,7 @@ export interface SavedBoardState {
 export interface SavedProjectState extends Partial<SavedBoardState> {
   kmap?: SavedKMapState
   fsm?: SavedFSMState
+  pld?: PldProgram
 }
 
 /** Current serializer schema version */

@@ -9,6 +9,7 @@ import CanvasToast from '@/components/editor/canvas/CanvasToast'
 import PropertiesPanel from '@/components/editor/PropertiesPanel'
 import BottomPanel from '@/components/editor/BottomPanel'
 import KMapModule from '@/components/kmap/KMapModule'
+import PldModule from '@/components/pld/PldModule'
 import FSMModule from '@/components/fsm/FSMModule'
 import { resolveEditorModule } from '@/lib/editorModules'
 
@@ -50,7 +51,9 @@ export default async function EditorPage({ params, searchParams }: Props) {
           userId={user?.id}
           activeModule={activeModule}
         />
-        {isKMap ? (
+        {activeModule === 'pld' ? (
+          <PldModule />
+        ) : isKMap ? (
           <KMapModule projectId={projectId} {...(user?.id ? { userId: user.id } : {})} />
         ) : isFSM ? (
           <FSMModule projectId={projectId} {...(user?.id ? { userId: user.id } : {})} />

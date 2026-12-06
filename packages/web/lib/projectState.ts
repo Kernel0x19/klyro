@@ -1,3 +1,4 @@
+import type { PldProgram } from '@klyro/core'
 import type { SavedBoardState, SavedProjectState } from './boardStateSerializer'
 import type { SavedFSMState } from './fsm/types'
 import type { SavedKMapState } from './kmap/types'
@@ -6,6 +7,7 @@ export interface ProjectSections {
   board: SavedBoardState
   kmap: SavedKMapState
   fsm: SavedFSMState
+  pld: PldProgram
 }
 
 export type NullableSections = { [Section in keyof ProjectSections]: ProjectSections[Section] | null }
@@ -13,16 +15,16 @@ export type ProjectChanges = {
   [Section in keyof ProjectSections]?: { base: NullableSections[Section]; value: ProjectSections[Section] }
 }
 
-export const PROJECT_SECTIONS = ['board', 'kmap', 'fsm'] as const
+export const PROJECT_SECTIONS = ['board', 'kmap', 'fsm', 'pld'] as const
 const temporaryDrafts = new Map<string, ProjectChanges>()
 
 export function getProjectSections(project: SavedProjectState | null): NullableSections {
-  if (!project) return { board: null, kmap: null, fsm: null }
-  const { version, icSlots, edges, inputStates, isPowerOn, kmap, fsm } = project
+  if (!project) return { board: null, kmap: null, fsm: null, pld: null }
+  const { version, icSlots, edges, inputStates, isPowerOn, kmap, fsm, pld } = project
   const board = Array.isArray(icSlots) && Array.isArray(edges)
     ? { version: version ?? '0.1.0', icSlots, edges, inputStates: inputStates ?? {}, isPowerOn: isPowerOn ?? true }
     : null
-  return { board, kmap: kmap ?? null, fsm: fsm ?? null }
+  return { board, kmap: kmap ?? null, fsm: fsm ?? null, pld: pld ?? null }
 }
 
 /** JSONB may return object fields in a different order than the local snapshot. */
@@ -38,6 +40,7 @@ export function applyProjectChanges(sections: NullableSections, changes: Project
     board: changes.board?.value ?? sections.board,
     kmap: changes.kmap?.value ?? sections.kmap,
     fsm: changes.fsm?.value ?? sections.fsm,
+    pld: changes.pld?.value ?? sections.pld,
   }
 }
 
