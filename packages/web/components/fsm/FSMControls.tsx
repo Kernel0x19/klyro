@@ -4,7 +4,7 @@ import { useId, useState } from 'react'
 import { useFSMStore } from '@/stores/useFSMStore'
 import { FSM_PRESETS } from '@/lib/fsm/fsmPresets'
 import { exportReactFlowToPng } from '@/lib/fsm/fsmExport'
-import { generateASMChart } from '@/lib/fsm/asmGenerator'
+import { asmBlockSize, generateASMChart } from '@/lib/fsm/asmGenerator'
 import {
   Plus,
   Play,
@@ -71,7 +71,7 @@ export default function FSMControls({ projectId }: FSMControlsProps) {
       if (viewMode === 'asm' || viewMode === 'split') {
         const asmEl = document.getElementById('fsm-asm-canvas')
         if (asmEl) {
-          const { blocks } = generateASMChart(
+          const { blocks, edges } = generateASMChart(
             states,
             transitions,
             inputs,
@@ -81,9 +81,11 @@ export default function FSMControls({ projectId }: FSMControlsProps) {
           )
           const nodes = blocks.map((b) => ({
             position: { x: b.x, y: b.y },
-            width: b.type === 'state' ? 180 : b.type === 'decision' ? 130 : 120,
-            height: b.type === 'state' ? 70 : b.type === 'decision' ? 90 : 60,
+            ...asmBlockSize[b.type],
           }))
+          for (const { laneX } of edges) {
+            if (laneX !== undefined) nodes.push({ position: { x: laneX, y: blocks[0]?.y ?? 0 }, width: 1, height: 1 })
+          }
           await exportReactFlowToPng(
             asmEl,
             nodes,

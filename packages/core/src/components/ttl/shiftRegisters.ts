@@ -12,7 +12,7 @@
  * - /CLR = 0: Asynchronous Master Reset (forces all outputs to LOW immediately)
  */
 
-import type { SignalState } from '../simulationEngine'
+import type { SignalState } from './boardSignals'
 import type { SequentialEvaluatorContext } from './sequential'
 
 /**

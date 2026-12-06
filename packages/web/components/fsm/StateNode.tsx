@@ -25,7 +25,7 @@ export default function StateNode({ data }: { data: StateNodeData }) {
   return (
     <div
       onDoubleClick={() => data.onEdit?.(data.id)}
-      className={`group relative flex flex-col items-center justify-center w-24 h-24 rounded-full border-2 transition-all duration-200 cursor-pointer select-none bg-surface ${
+      className={`fsm-state-node group relative flex flex-col items-center justify-center w-24 h-24 rounded-full border-2 transition-[scale,box-shadow] duration-200 cursor-pointer select-none bg-surface ${
         isActive
           ? 'border-[#4F6EF7] ring-4 ring-[#4F6EF7]/40 shadow-[0_0_25px_rgba(79,110,247,0.6)] scale-105'
           : 'border-neutral-500 hover:border-[#4F6EF7]/80 shadow-lg'

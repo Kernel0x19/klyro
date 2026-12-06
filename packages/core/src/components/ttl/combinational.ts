@@ -10,7 +10,7 @@
  * - 74LS153: Dual 4-to-1 Data Selector / Multiplexer with individual strobes
  */
 
-import type { SignalState } from '../simulationEngine'
+import type { SignalState } from './boardSignals'
 
 /**
  * Execution context provided by simulationEngine to combinational IC evaluators.

@@ -31,7 +31,7 @@ export type PinFunction =
 export type PackageType = 'DIP14' | 'DIP16' | 'DIP20'
 
 /** Logic family technology */
-export type LogicFamily = 'TTL' | 'LSTTL' | 'HCMOS'
+export type LogicFamily = 'TTL' | 'LSTTL' | 'HCMOS' | 'educational'
 
 /**
  * Metadata and electrical properties of a single IC pin.
@@ -77,6 +77,8 @@ export type ComponentCategory =
   | 'multiplexer'
   | 'adder'
   | 'comparator'
+  | 'combinational'
+  | 'programmable-logic'
 
 /**
  * Static blueprint defining an IC component's behavior, pin layout,

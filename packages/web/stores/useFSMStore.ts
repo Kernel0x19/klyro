@@ -74,6 +74,7 @@ interface FSMStoreState {
   resetSimulation: () => void
   setViewMode: (mode: 'diagram' | 'asm' | 'split') => void
   loadPreset: (presetId: string) => void
+  layoutRevision: number
   arrangeSymmetrical: () => void
   reset: () => void
   loadSnapshot: (snapshot: SavedFSMState) => void
@@ -125,10 +126,12 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
   encodings: initialRecompute.encodings,
   numBits: initialRecompute.numBits,
 
+  layoutRevision: 0,
+
   addState: (name, x, y) => {
     const { states, transitions, inputs, outputs, machineType, encoding } = get()
     const nextIdx = states.length
-    const id = `s${Date.now()}`
+    const id = crypto.randomUUID()
     const newState: FSMState = {
       id,
       name: name ?? `S${nextIdx}`,
@@ -137,10 +140,14 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
       isInitial: states.length === 0,
       mooreOutputs: {},
     }
-    const newStates = [...states, newState]
+    const arranged = applySymmetricalLayout(states)
+    const onRing = states.every((state, index) => state.x === arranged[index]?.x && state.y === arranged[index]?.y)
+    const newStates = x === undefined && y === undefined && onRing
+      ? applySymmetricalLayout([...states, newState]) : [...states, newState]
     const activeStateId = get().activeStateId ?? (newState.isInitial ? id : null)
     set({
       states: newStates,
+      layoutRevision: get().layoutRevision + 1,
       activeStateId,
       ...recomputeAll(newStates, transitions, inputs, outputs, machineType, encoding),
     })
@@ -179,7 +186,7 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
   addTransition: (fromState, toState, condition = '1', mealyOutputs = {}) => {
     const { states, transitions, inputs, outputs, machineType, encoding } = get()
     if (!parseFSMCondition(condition, inputs) || !states.some((state) => state.id === fromState) || !states.some((state) => state.id === toState)) return
-    const id = `t${Date.now()}-${transitions.length}`
+    const id = crypto.randomUUID()
     const newTransition: FSMTransition = {
       id,
       fromState,
@@ -353,19 +360,7 @@ export const useFSMStore = create<FSMStoreState>((set, get) => ({
   },
 
   arrangeSymmetrical: () => {
-    const { states, transitions, inputs, outputs, machineType, encoding } = get()
-    const arranged = applySymmetricalLayout(states)
-    set({
-      states: arranged,
-      ...recomputeAll(
-        arranged,
-        transitions,
-        inputs,
-        outputs,
-        machineType,
-        encoding
-      ),
-    })
+    set((store) => ({ states: applySymmetricalLayout(store.states), layoutRevision: store.layoutRevision + 1 }))
   },
 
   loadSnapshot: (snapshot) => {

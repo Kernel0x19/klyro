@@ -7,7 +7,7 @@
  * - 74x191 (74LS191 / 74HC191): Synchronous presettable 4-bit up/down binary counter with ripple carry
  */
 
-import type { SignalState } from '../simulationEngine'
+import type { SignalState } from './boardSignals'
 import type { SequentialEvaluatorContext } from './sequential'
 
 /**

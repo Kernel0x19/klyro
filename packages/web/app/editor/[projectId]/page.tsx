@@ -2,21 +2,25 @@ import Sidebar from '@/components/editor/Sidebar'
 import Topbar from '@/components/editor/Topbar'
 import ProjectSync from '@/components/editor/ProjectSync'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
+import BoardLabs from '@/components/editor/BoardLabs'
+import { resolveSequentialLab } from '@/lib/board/sequentialLabs'
 import EditorCanvas from '@/components/editor/EditorCanvas'
 import CanvasToast from '@/components/editor/canvas/CanvasToast'
 import PropertiesPanel from '@/components/editor/PropertiesPanel'
 import BottomPanel from '@/components/editor/BottomPanel'
 import KMapModule from '@/components/kmap/KMapModule'
+import PldModule from '@/components/pld/PldModule'
 import FSMModule from '@/components/fsm/FSMModule'
 import { resolveEditorModule } from '@/lib/editorModules'
 
 interface Props {
   params: Promise<{ projectId: string }>
-  searchParams: Promise<{ module?: string }>
+  searchParams: Promise<{ module?: string; lab?: string }>
 }
 export default async function EditorPage({ params, searchParams }: Props) {
   const { projectId } = await params
-  const activeModule = resolveEditorModule((await searchParams).module)
+  const query = await searchParams
+  const activeModule = resolveEditorModule(query.module)
   const isKMap = activeModule === 'k-map-visualiser'
   const isFSM = activeModule === 'fsm'
 
@@ -47,11 +51,15 @@ export default async function EditorPage({ params, searchParams }: Props) {
           userId={user?.id}
           activeModule={activeModule}
         />
-        {isKMap ? (
+        {activeModule === 'pld' ? (
+          <PldModule />
+        ) : isKMap ? (
           <KMapModule projectId={projectId} {...(user?.id ? { userId: user.id } : {})} />
         ) : isFSM ? (
           <FSMModule projectId={projectId} {...(user?.id ? { userId: user.id } : {})} />
         ) : (
+          <>
+          <BoardLabs userId={user?.id} lab={resolveSequentialLab(query.lab)} />
           <div className="flex flex-1 overflow-hidden gap-1">
             <Sidebar />
             <div className="flex-1 flex flex-col overflow-hidden border-l-2 border-t-2 border-r-2 border-border-theme">
@@ -62,6 +70,7 @@ export default async function EditorPage({ params, searchParams }: Props) {
             </div>
             <PropertiesPanel />
           </div>
+          </>
         )}
         <CanvasToast />
       </div>

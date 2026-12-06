@@ -32,7 +32,7 @@ export default function FSMModule({ projectId }: FSMModuleProps) {
             {viewMode !== 'asm' && <div className="min-w-0 flex-1"><FSMDiagramCanvas showLabel={viewMode === 'split'} /></div>}
             {viewMode !== 'diagram' && (
               <div className={`min-w-0 flex-1 ${viewMode === 'split' ? 'border-l border-border-theme' : ''}`}>
-                <ASMChartCanvas />
+                <ASMChartCanvas key={viewMode} />
               </div>
             )}
           </>

@@ -12,7 +12,7 @@ loadEnvConfig(rootDir)
 loadEnvConfig(projectDir)
 
 // package.json is the single source of truth for versioning
-const rawVersion = pkg.version || process.env.NEXT_PUBLIC_VERSION || '0.4.1'
+const rawVersion = pkg.version || process.env.NEXT_PUBLIC_VERSION || '0.5.0'
 
 const formattedVersion = rawVersion.startsWith('v')
   ? rawVersion

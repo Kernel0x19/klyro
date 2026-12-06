@@ -78,6 +78,7 @@ function Canvas() {
   const setEdges = useEditorEdgesStore((s) => s.setEdges)
   const [, , onEdgesChange] = useEdgesState<Edge>([])
   const edgesRef = useRef(edges)
+  const simulationTick = useRef(0)
   const prevPinSignalsRef = useRef<PinSignals>({})
   useEffect(() => {
     edgesRef.current = edges
@@ -255,7 +256,7 @@ function Canvas() {
   useEffect(() => {
     const {
       updatedEdges,
-      outputStates: newOutputStates,
+      outputSignals: newOutputStates,
       pinSignals: newPinSignals,
       updatedChipStates,
     } = simulateBoard(
@@ -265,7 +266,8 @@ function Canvas() {
       isPowerOn,
       clockStates,
       chipStates,
-      prevPinSignalsRef.current
+      prevPinSignalsRef.current,
+      simulationTick.current++
     )
     prevPinSignalsRef.current = newPinSignals
     setPinSignals(newPinSignals)

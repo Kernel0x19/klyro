@@ -59,7 +59,7 @@ export default function StateTablePanel() {
   }
 
   return (
-    <div className="border-t border-border-theme bg-surface flex flex-col shrink-0 font-mono transition-all duration-200">
+    <div className="fsm-state-table border-t border-border-theme bg-surface flex flex-col shrink-0 font-mono">
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-theme bg-surface px-4 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

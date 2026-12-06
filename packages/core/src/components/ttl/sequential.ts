@@ -10,7 +10,7 @@
  * 2. Synchronous clock transitions (rising or falling edge) transfer D or J-K inputs into internal state.
  */
 
-import type { SignalState, ChipState } from '../simulationEngine'
+import type { SignalState, ChipState } from './boardSignals'
 
 /**
  * Execution context provided by simulationEngine to sequential IC evaluators.

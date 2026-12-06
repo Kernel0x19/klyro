@@ -2,7 +2,7 @@
 import {
   createContext,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useState,
   createElement,
 } from 'react'
@@ -15,7 +15,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null)
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>('dark')
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const saved = document.documentElement.dataset.theme
     if (saved === 'light' || saved === 'dark') {
       setTheme(saved)
@@ -23,8 +23,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const toggleTheme = () => {
-    const nextTheme: Theme = theme === 'dark' ? 'light' : 'dark'
-    document.documentElement.setAttribute('data-theme', nextTheme)
+    const root = document.documentElement
+    const nextTheme: Theme = root.dataset.theme === 'light' ? 'dark' : 'light'
+    root.dataset.theme = nextTheme
     setTheme(nextTheme)
     try {
       localStorage.setItem('klyro-theme', nextTheme)
