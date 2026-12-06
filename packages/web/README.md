@@ -6,41 +6,16 @@ Built with **Next.js 15 (Turbopack, App Router)**, **React 19**, **Tailwind CSS 
 
 ---
 
-## Architecture Overview
+## Architecture
 
-```
-packages/web/
-├── app/                      # Next.js App Router (pages, layouts, auth routes)
-│   ├── (auth)/               # Login, Signup, Reset Password, Verification
-│   ├── board/                # Board editor route
-│   ├── kmap/                 # K-Map Visualiser route
-│   ├── editor/[id]/          # Unified project editor route with query switcher
-│   └── dashboard/            # User saved projects list
-├── components/               # React components
-│   ├── board/                # Lab bench, DIP IC sockets, power switch, pin handles
-│   ├── canvas/               # React Flow canvas, Manhattan wires, custom nodes
-│   ├── fsm/                  # FSM state diagram, ASM chart canvas, state table panel
-│   ├── kmap/                 # 2-5 variable K-map grids, truth table, expression output
-│   ├── sidebar/              # IC library browser, search filter, categories
-│   └── ui/                   # Modals, tooltips, dialogs, buttons
-├── lib/
-│   ├── fsm/                  # FSM layout geometry, ASM chart generator, state table, export
-│   ├── kmap/                 # Quine-McCluskey, Petrick's method, circuit synthesizer
-│   ├── icEvaluators/         # Combinational, sequential, counter, and shift register logic
-│   ├── supabase/             # Supabase client, server actions, and auth helpers
-│   ├── boardStateSerializer  # Board state serialization for Supabase persistence
-│   ├── circuitService.ts     # Save/load board, K-map & FSM state
-│   ├── icLibrary.ts          # 31 7400-series IC definitions with pinouts & logic
-│   ├── manhattanRouter.ts    # Orthogonal wire routing between pins
-│   └── simulationEngine.ts   # Discrete IC logic evaluation and edge propagation loop
-└── stores/                   # Zustand stores
-    ├── useBoardStore.ts      # IC placements, inputs, and simulation state
-    ├── useEditorEdgesStore   # Wire edits, undo/redo, and live wire colors
-    ├── useKMapStore.ts       # K-map cells, variable count, truth table, minimized terms
-    └── useFSMStore.ts        # States, transitions, ASM chart, state table, active clock
-```
-
----
+| Area | Responsibility |
+| --- | --- |
+| `app/editor/[projectId]/` | Unified Board, K-Map, FSM, and PLD editor |
+| `components/editor/` | React Flow Board, waveform UI, sequential labs, and project sync |
+| `components/kmap/`, `components/fsm/`, `components/pld/` | Editors and read-only visualizations |
+| `lib/simulationEngine.ts` | Adapter from React Flow wires and editor state to the core simulator |
+| `lib/circuitService.ts`, `lib/projectState.ts` | Supabase save calls, section snapshots, and drafts |
+| `@klyro/core` | IC definitions, four-state Board simulation, and PLD evaluation |
 
 ## Key Systems
 
@@ -51,7 +26,8 @@ packages/web/
   - **Inputs (Bottom)**: 16 digital input switches (`HIGH`/`LOW`), `GND`/`VCC` rails, and an adjustable clock generator (0.5 Hz–10 Hz, single-pulse step).
 - **Physical Power & Simulation Rules**:
   - Strict TTL IC power requirement: chips must have `VCC` connected to logic `HIGH` (`pin-VCC`) and `GND` connected to `LOW` (`input-gnd`) to operate; unpowered chips produce a constant `LOW` output.
-  - Reactive edge propagation: signal levels dynamically propagate across cascading gates on wire insertion, re-routing, or input state changes.
+  - The shared core simulator resolves wiring and evaluates logic when inputs, clock levels, or circuit topology change. Output LEDs and waveforms distinguish `0`, `1`, `X`, and `Z`.
+  - **Sequential labs** opens a prewired circuit in a new project. Each guide describes which outputs to watch while stepping the clock.
 - **Wiring & Routing**:
   - Manhattan orthogonal wire routing (`lib/manhattanRouter.ts`) with obstacle avoidance.
   - Pin connection validation (`lib/pinValidator.ts`) preventing short circuits.
@@ -82,8 +58,8 @@ packages/web/
 - **Visual State Diagram Canvas**:
   - **Symmetrical circular layout** (`applySymmetricalLayout`): positions state bubbles in a regular polygon with initial state $S_0$ anchored at the top 12 o'clock apex.
   - **Radial outward self-loops**: self-loops point cleanly away from the center of the diagram.
-  - **Dual-lane mutual transition routing**: two-way transitions ($A \leftrightarrow B$) are split into outer clockwise and inner counter-clockwise lanes to eliminate overlapping curves.
-  - Contextual connection handles: connection dots are hidden on idle and appear only on hover in wire mode.
+  - Parallel and reverse transitions have separate lanes. Drag between state handles to open the transition editor and set its condition before adding it.
+  - Connection handles appear on hover.
   - State nodes with names, binary/gray/one-hot encodings, initial state badges, and Moore outputs.
   - Directed transition edges with condition expressions and Mealy outputs.
   - Interactive clock stepper with input pin overrides and live glowing active state transitions.
@@ -92,23 +68,24 @@ packages/web/
   - Auto-translates state diagrams into standard ASM blocks strictly aligned along a vertical spine: State Boxes, Decision Diamonds, and Conditional Output Ovals.
   - Multi-track orthogonal rails with staggered offsets for return loops, forward jumps, and wrap-arounds.
   - Read-only immutable connection terminals preventing accidental edits in ASM view.
-  - Diagram, ASM Chart, and Side-by-Side Split viewing modes.
+  - Complementary conditions such as `X=0` and `X=1` share one decision diamond when they cover both branches.
+  - Diagram, ASM Chart, and Split views share the editor theme. ASM refits when its pane changes size.
 - **State Transition Tables & Logic Minimization**:
   - Binary, Gray Code, and One-Hot state encodings.
   - Auto-derives minimized Boolean next-state ($D_k$) and output ($Z_m$) equations using Quine-McCluskey with exact bit minterm addressing and don't-care expansion.
   - 1-click export to Markdown, CSV, and LaTeX.
   - Fit-all $1600 \times 900$ PNG export centered on the full diagram.
 
-### 4. State Management (`stores/`)
-- **`useBoardStore`** manages placed ICs, inputs, simulation power, and tool modes.
-- **`useEditorEdgesStore`** records wire edits for Undo (`Ctrl+Z`) and Redo (`Ctrl+Y`). Signal and hover updates do not enter wire history.
-- **`useKMapStore`**: Manages variable count (2–5), custom variable names, cell values (`0`, `1`, `X`), prime implicant groups, and active highlight states.
-- **`useFSMStore`**: Manages states, transitions, input/output variables, active simulation state, view modes, and derived state tables.
+### 4. Programmable Logic
 
-Board, K-map, and FSM edits are kept in browser drafts by project. Signed-in projects also save those edits to Supabase and report conflicts if another session edits the same module.
+- **PAL** provides four fixed product-term connections per output. **PLA** lets product terms feed multiple outputs through a programmable OR plane.
+- **Schematic** renders the current PAL or PLA program as a read-only SVG with true and complemented input rails and connection dots. **Matrix** is the editable view.
+- Preview a K-Map SOP import before applying it. Registered PLDs also accept FSM imports, with clock stepping, reset, and feedback.
+- **Place on Board** copies the program into a free educational PLD socket. Board pin numbering follows the input and output column order.
 
+### 5. Project drafts and saves
 
----
+Board, K-Map, FSM, and PLD share one project. Changes are drafted in the browser per account, project, and tab. Signed-in saves write only the changed sections through the project-save function. Edits to different sections merge, and conflicts in the same section keep the local draft available. When a project load fails, the editor can open the available local draft and reconnect later.
 
 ## Supabase Database Setup
 
@@ -134,52 +111,21 @@ SUPABASE_ANON_KEY=your-anon-key
 SUPABASE_SERVICE_ROLE_KEY=your-server-only-service-role-key
 ```
 
-### Database Schema (SQL)
+### Database migrations
 
-Run the following SQL in your Supabase SQL Editor to set up the `circuits` table and Row Level Security (RLS) policies:
+Run Supabase CLI commands from the repository root. Start a disposable development stack with `packages/web/node_modules/.bin/supabase start`. The checked-in migrations create the projects table and owner policies, provision the avatars bucket, and install the account deletion and project save functions.
+
+For an existing Supabase project, review its schema and migration history on staging first. The baseline migration supports the previous README schema. If the deletion function was previously applied in the Dashboard, verify that it matches the checked-in migration, then reconcile the migration history before deploying. Apply the save function migration before deploying the editor that calls it. The migration blocks legacy full-snapshot updates so they cannot erase other modules. Refresh any old editor tabs after deploying the app to resume cloud saves.
+
+Run `pnpm test:e2e` for guest editor checks or `KLYRO_TEST_SUPABASE=1 pnpm test:e2e` with the local stack running to include signed-in saves, concurrent edits, and account deletion. The integration configuration reads local credentials and requires the loopback Supabase URL.
+
+If the editor reports `PGRST202` for `klyro_save_project_sections`, verify the save function in the Supabase project used by the editor.
 
 ```sql
--- 1. Create the circuits table
-create table if not exists public.circuits (
-  id uuid default gen_random_uuid() primary key,
-  project_id text not null unique,
-  user_id uuid references auth.users(id) on delete cascade not null,
-  name text not null default 'Untitled Project',
-  module text not null default 'board',
-  board_state jsonb,
-  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
-  last_edited timestamp with time zone default timezone('utc'::text, now()) not null
-);
-
--- 2. Enable Row Level Security (RLS)
-alter table public.circuits enable row level security;
-
--- 3. RLS Policies (Users can only access and modify their own circuits)
-create policy "Users can view their own circuits"
-  on public.circuits for select
-  using (auth.uid() = user_id);
-
-create policy "Users can create their own circuits"
-  on public.circuits for insert
-  with check (auth.uid() = user_id);
-
-create policy "Users can update their own circuits"
-  on public.circuits for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
-
-create policy "Users can delete their own circuits"
-  on public.circuits for delete
-  using (auth.uid() = user_id);
-
--- 4. Create index for fast project lookup
-create index if not exists idx_circuits_user_id on public.circuits(user_id);
-create index if not exists idx_circuits_project_id on public.circuits(project_id);
+select to_regprocedure('public.klyro_save_project_sections(text,jsonb)');
 ```
 
-### Account deletion
-
-After setting up the schema above, apply the [account deletion migration](../../supabase/migrations/20261205000100_delete_account_transaction.sql) to your Supabase database. The account deletion route uses the server-only service role to remove the user's avatar files and then delete the account, projects, and profile in one database transaction.
+If the result is null, apply the [project save migration](../../supabase/migrations/20261206000100_save_project_sections.sql) once the baseline migration is in place. If the function exists and has the correct parameter names, run `notify pgrst, 'reload schema';` in that project's SQL Editor and retry Save.
 
 ### Auth Configuration
 1. In the Supabase Dashboard, go to **Authentication -> URL Configuration**.
@@ -203,6 +149,15 @@ pnpm build
 # Start production server
 pnpm --filter @klyro/web start
 
-# Run ESLint
-pnpm --filter @klyro/web lint
+# Check the workspace
+pnpm lint
+pnpm typecheck
+pnpm test
+
+# Install the browser, then run guest editor checks
+pnpm exec playwright install chromium
+pnpm test:e2e
+
+# Run the signed-in checks against the local Supabase stack
+KLYRO_TEST_SUPABASE=1 pnpm test:e2e
 ```

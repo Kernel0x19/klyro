@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.0] - 2026-12-06
+
+### Added
+
+- PAL and PLA editor with programmable product terms, read-only circuit schematics, live equations, truth tables, K-Map imports, and an educational device for Board.
+- Registered PLD simulation and FSM import with reset and register feedback.
+- Sequential Board labs for D and JK flip-flops, ripple counters, and shift registers.
+- CI checks for lint, type checking, unit tests, the Turbopack build, and browser integration with local Supabase.
+
+### Changed
+
+- Board uses the shared TypeScript engine and IC catalog in `@klyro/core`. Output indicators and waveforms show unknown and floating signals.
+- Signed-in project saves use a database transaction to merge edits to different modules and retain per-tab recovery drafts.
+
+### Fixed
+
+- FSM diagrams route reverse and parallel transitions separately. ASM charts combine complementary branches into one decision, render return arrows, and fit the active pane.
+- FSM state nodes, transition labels, ASM blocks, and the transition table apply the selected theme together.
+- Corrected fifth-variable mapping in K-Maps and improved keyboard access and PNG export.
+- Account deletion checks the database function before removing avatars, then deletes project rows and the account in one transaction. The confirmation is sent after the transaction succeeds.
+- Cloud save errors identify a missing project-save function and preserve the local recovery draft.
+
+---
+
 ## [0.4.1] - 2026-11-18
 
 ### Added
